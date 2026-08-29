@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# aorus-fan: Fan Control Utility for Gigabyte Aorus 15P / 15G Laptops on Linux
+# ==============================================================================
+
+# Locate p37ec-aorus15g binary
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if command -v p37ec-aorus15g &>/dev/null; then
+    BIN="p37ec-aorus15g"
+elif [[ -x "$SCRIPT_DIR/p37ec-aorus15g" ]]; then
+    BIN="$SCRIPT_DIR/p37ec-aorus15g"
+elif [[ -x "/usr/local/bin/p37ec-aorus15g" ]]; then
+    BIN="/usr/local/bin/p37ec-aorus15g"
+elif [[ -x "$HOME/.local/bin/p37ec-aorus15g" ]]; then
+    BIN="$HOME/.local/bin/p37ec-aorus15g"
+else
+    echo "Error: 'p37ec-aorus15g' binary not found. Please compile or run install.sh first." >&2
+    exit 1
+fi
+
+# Ensure root privileges for EC access
+if [[ $EUID -ne 0 ]]; then
+    echo "[!] Se requieren permisos de superusuario (root) para interactuar con el Embedded Controller."
+    echo "    Ejecutando con sudo..."
+    exec sudo "$0" "$@"
+fi
+
+display_help() {
+    echo "========================================================"
+    echo "  Aorus 15P / 15G Fan Control Utility for Linux"
+    echo "========================================================"
+    echo "Uso: $(basename "$0") [COMANDO] [VALOR]"
+    echo ""
+    echo "Comandos disponibles:"
+    echo "  status            Muestra el estado actual de ventiladores y temperaturas"
+    echo "  normal | auto     Modo automático estándar de fábrica"
+    echo "  quiet             Modo silencioso (reduce RPM para menor ruido)"
+    echo "  gaming            Modo gaming / alto rendimiento (mayor flujo de aire)"
+    echo "  deepcontrol       Modo de control profundo (curva agresiva)"
+    echo "  fix <30-100>      Fija la velocidad de los ventiladores al % especificado"
+    echo "  automax <30-100>  Modo automático con límite máximo de velocidad"
+    echo ""
+    echo "Ejemplos:"
+    echo "  sudo $(basename "$0") status"
+    echo "  sudo $(basename "$0") gaming"
+    echo "  sudo $(basename "$0") quiet"
+    echo "  sudo $(basename "$0") fix 60      # Fija la velocidad al 60%"
+    echo "  sudo $(basename "$0") fix 100     # Ventiladores al 100% (máxima disipación)"
+    echo "========================================================"
+}
+
+validate_fan_speed() {
+    local speed=$1
+    if [[ "$speed" -lt 30 || "$speed" -gt 100 ]]; then
+        echo "0x00"
+    else
+        local speed_dec=$((speed * 229 / 100))
+        printf '0x%X\n' "$speed_dec"
+    fi
+}
+
+cmd="${1:-status}"
+
+case "$cmd" in
+    -h|--help|help)
+        display_help
+        exit 0
+        ;;
+    status)
+        echo "========================================================"
+        echo "           ESTADO DEL SISTEMA Y VENTILADORES            "
+        echo "========================================================"
+        
+        # Temperaturas
+        cpu_temp=$(sensors coretemp-isa-0000 2>/dev/null | awk '/Package id 0:/ {print $4}' | tr -d '+')
+        if [[ -z "$cpu_temp" ]]; then
+            cpu_temp=$(sensors 2>/dev/null | awk '/(CPU|Core 0|Package)/ {print $2; exit}' | tr -d '+')
+        fi
+        gpu_temp=$(nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null)
+        
+        echo "  [Temperaturas]"
+        if [[ -n "$cpu_temp" ]]; then
+            echo "    CPU Temp:  $cpu_temp"
+        fi
+        if [[ -n "$gpu_temp" ]]; then
+            echo "    GPU Temp:  ${gpu_temp}°C"
+        fi
+        echo ""
+        
+        # Ejecutar lectura de EC
+        "$BIN"
+        ;;
+    normal|auto)
+        "$BIN" 0x08.6 0
+        "$BIN" 0x06.4 0
+        "$BIN" 0x0D.0 0
+        "$BIN" 0x0D.7 0
+        "$BIN" 0x0C.4 0
+        echo "[+] Modo de ventilador establecido en: NORMAL (Automático de fábrica)"
+        ;;
+    quiet|silencioso)
+        "$BIN" 0x08.6 0
+        "$BIN" 0x06.4 0
+        "$BIN" 0x0D.0 0
+        "$BIN" 0x0D.7 0
+        "$BIN" 0x0C.4 0
+        "$BIN" 0x08.6 1
+        echo "[+] Modo de ventilador establecido en: QUIET (Silencioso)"
+        ;;
+    gaming)
+        "$BIN" 0x08.6 0
+        "$BIN" 0x06.4 0
+        "$BIN" 0x0D.0 0
+        "$BIN" 0x0D.7 0
+        "$BIN" 0x0C.4 0
+        "$BIN" 0x0C.4 1
+        echo "[+] Modo de ventilador establecido en: GAMING (Alto rendimiento)"
+        ;;
+    deepcontrol)
+        "$BIN" 0x08.6 0
+        "$BIN" 0x06.4 0
+        "$BIN" 0x0D.0 0
+        "$BIN" 0x0D.7 0
+        "$BIN" 0x0C.4 0
+        "$BIN" 0x0D.7 1
+        echo "[+] Modo de ventilador establecido en: DEEP CONTROL"
+        ;;
+    fix)
+        if [[ -z "$2" ]]; then
+            echo "[-] Error: Debes especificar el porcentaje de velocidad (entre 30 y 100)."
+            echo "    Ejemplo: sudo $(basename "$0") fix 60"
+            exit 1
+        fi
+        hex_val=$(validate_fan_speed "$2")
+        if [[ "$hex_val" == "0x00" ]]; then
+            echo "[-] Error: El porcentaje debe estar entre 30% y 100%."
+            exit 1
+        fi
+        "$BIN" 0x08.6 0
+        "$BIN" 0x06.4 0
+        "$BIN" 0x0D.0 0
+        "$BIN" 0x0D.7 0
+        "$BIN" 0x0C.4 0
+        "$BIN" 0xB0 "$hex_val"
+        "$BIN" 0xB1 "$hex_val"
+        "$BIN" 0x06.4 1
+        echo "[+] Modo de ventilador establecido en: FIX (Fijo a $2%)"
+        ;;
+    automax)
+        if [[ -z "$2" ]]; then
+            echo "[-] Error: Debes especificar el porcentaje límite (entre 30 y 100)."
+            echo "    Ejemplo: sudo $(basename "$0") automax 85"
+            exit 1
+        fi
+        hex_val=$(validate_fan_speed "$2")
+        if [[ "$hex_val" == "0x00" ]]; then
+            echo "[-] Error: El porcentaje debe estar entre 30% y 100%."
+            exit 1
+        fi
+        "$BIN" 0x08.6 0
+        "$BIN" 0x06.4 0
+        "$BIN" 0x0D.0 0
+        "$BIN" 0x0D.7 0
+        "$BIN" 0x0C.4 0
+        "$BIN" 0xB0 "$hex_val"
+        "$BIN" 0xB1 "$hex_val"
+        "$BIN" 0x0D.0 1
+        echo "[+] Modo de ventilador establecido en: AUTOMAX (Tope de $2%)"
+        ;;
+    *)
+        echo "[-] Modo no reconocido: '$cmd'"
+        echo ""
+        display_help
+        exit 1
+        ;;
+esac

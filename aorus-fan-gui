@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+"""
+Aorus Fan Control GUI for Linux (CachyOS / Niri / Wayland)
+Built with GTK4 and Libadwaita
+"""
+
+import sys
+import os
+import re
+import subprocess
+import threading
+import gi
+
+gi.require_version('Gtk', '4.0')
+gi.require_version('Adw', '1')
+from gi.repository import Gtk, Adw, GLib, Gio, Gdk
+
+APP_ID = "org.cachyos.aorusfancontrol"
+
+class AorusFanApp(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE)
+        self.window = None
+
+    def do_activate(self):
+        if not self.window:
+            self.window = MainWindow(self)
+        self.window.present()
+
+class MainWindow(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Aorus Fan Control")
+        self.set_default_size(520, 680)
+        self.set_size_request(420, 560)
+
+        # Main Toast Overlay
+        self.toast_overlay = Adw.ToastOverlay()
+        self.set_content(self.toast_overlay)
+
+        # Main vertical box
+        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.toast_overlay.set_child(main_box)
+
+        # Header Bar
+        header = Adw.HeaderBar()
+        title_widget = Adw.WindowTitle(title="Aorus Fan Control", subtitle="Gigabyte Aorus 15P")
+        header.set_title_widget(title_widget)
+
+        refresh_btn = Gtk.Button(icon_name="view-refresh-symbolic")
+        refresh_btn.set_tooltip_text("Actualizar estado")
+        refresh_btn.connect("clicked", lambda _: self.update_sensors_async())
+        header.pack_end(refresh_btn)
+        main_box.append(header)
+
+        # Banner for sudo permissions if needed
+        self.banner = Adw.Banner(title="Se requieren permisos de superusuario (sudo) para controlar los ventiladores.")
+        self.banner.set_revealed(False)
+        main_box.append(self.banner)
+
+        # Scrolled content
+        scrolled = Gtk.ScrolledWindow()
+        scrolled.set_vexpand(True)
+        scrolled.set_hexpand(True)
+        main_box.append(scrolled)
+
+        # Page container
+        page = Adw.PreferencesPage()
+        scrolled.set_child(page)
+
+        # -------------------------------------------------------------
+        # 1. Hardware Monitoring Group
+        # -------------------------------------------------------------
+        mon_group = Adw.PreferencesGroup(title="Monitoreo en Tiempo Real")
+        page.add(mon_group)
+
+        # Temperature Box Row
+        self.temp_row = Adw.ActionRow(title="Temperaturas", subtitle="CPU / GPU")
+        self.temp_row.set_icon_name("temperature-symbolic")
+        
+        self.temp_label = Gtk.Label(label="CPU: -- °C | GPU: -- °C")
+        self.temp_label.add_css_class("heading")
+        self.temp_label.add_css_class("accent")
+        self.temp_row.add_suffix(self.temp_label)
+        mon_group.add(self.temp_row)
+
+        # Fans RPM and Speeds
+        self.fan0_row = Adw.ActionRow(title="Ventilador CPU (Fan 0)", subtitle="0 RPM (0%)")
+        self.fan0_row.set_icon_name("weather-windy-symbolic")
+        self.fan0_bar = Gtk.LevelBar()
+        self.fan0_bar.set_min_value(0)
+        self.fan0_bar.set_max_value(100)
+        self.fan0_bar.set_value(0)
+        self.fan0_bar.set_size_request(100, 10)
+        self.fan0_row.add_suffix(self.fan0_bar)
+        mon_group.add(self.fan0_row)
+
+        self.fan1_row = Adw.ActionRow(title="Ventilador GPU (Fan 1)", subtitle="0 RPM (0%)")
+        self.fan1_row.set_icon_name("weather-windy-symbolic")
+        self.fan1_bar = Gtk.LevelBar()
+        self.fan1_bar.set_min_value(0)
+        self.fan1_bar.set_max_value(100)
+        self.fan1_bar.set_value(0)
+        self.fan1_bar.set_size_request(100, 10)
+        self.fan1_row.add_suffix(self.fan1_bar)
+        mon_group.add(self.fan1_row)
+
+        # Current Mode Row
+        self.mode_row = Adw.ActionRow(title="Modo Actual Activo", subtitle="Desconocido")
+        self.mode_row.set_icon_name("emblem-default-symbolic")
+        self.mode_badge = Gtk.Label(label="Cargando...")
+        self.mode_badge.add_css_class("pill")
+        self.mode_badge.add_css_class("heading")
+        self.mode_row.add_suffix(self.mode_badge)
+        mon_group.add(self.mode_row)
+
+        # -------------------------------------------------------------
+        # 2. Preset Profiles Group
+        # -------------------------------------------------------------
+        profiles_group = Adw.PreferencesGroup(title="Perfiles Predefinidos")
+        page.add(profiles_group)
+
+        # Quick Buttons Grid
+        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        btn_box.set_homogeneous(True)
+        btn_box.set_margin_top(4)
+        btn_box.set_margin_bottom(8)
+        btn_box.set_margin_start(12)
+        btn_box.set_margin_end(12)
+
+        # Quiet Button
+        self.btn_quiet = Gtk.Button(label="🔇 Silencioso")
+        self.btn_quiet.add_css_class("flat")
+        self.btn_quiet.set_tooltip_text("Modo silencioso (bajas RPM para trabajo de oficina)")
+        self.btn_quiet.connect("clicked", lambda _: self.set_mode("quiet", "Modo Silencioso"))
+        btn_box.append(self.btn_quiet)
+
+        # Normal Button
+        self.btn_normal = Gtk.Button(label="⚙️ Normal")
+        self.btn_normal.add_css_class("suggested-action")
+        self.btn_normal.set_tooltip_text("Modo automático de fábrica")
+        self.btn_normal.connect("clicked", lambda _: self.set_mode("normal", "Modo Normal"))
+        btn_box.append(self.btn_normal)
+
+        # Gaming Button
+        self.btn_gaming = Gtk.Button(label="🚀 Gaming")
+        self.btn_gaming.add_css_class("destructive-action")
+        self.btn_gaming.set_tooltip_text("Alto rendimiento y enfriamiento agresivo")
+        self.btn_gaming.connect("clicked", lambda _: self.set_mode("gaming", "Modo Gaming"))
+        btn_box.append(self.btn_gaming)
+
+        # Deep Control
+        self.btn_deep = Gtk.Button(label="❄️ Deep Ctrl")
+        self.btn_deep.add_css_class("flat")
+        self.btn_deep.set_tooltip_text("Modo de control profundo")
+        self.btn_deep.connect("clicked", lambda _: self.set_mode("deepcontrol", "Modo Deep Control"))
+        btn_box.append(self.btn_deep)
+
+        profiles_group.add(btn_box)
+
+        # -------------------------------------------------------------
+        # 3. Manual Speed Control Group (Fix / AutoMax)
+        # -------------------------------------------------------------
+        manual_group = Adw.PreferencesGroup(title="Control Manual de Velocidad")
+        page.add(manual_group)
+
+        # Slider Row
+        slider_row = Adw.ActionRow(title="Porcentaje de Velocidad")
+        self.slider = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 30, 100, 5)
+        self.slider.set_value(60)
+        self.slider.set_draw_value(True)
+        self.slider.set_value_pos(Gtk.PositionType.RIGHT)
+        self.slider.set_hexpand(True)
+        self.slider.set_size_request(200, -1)
+        self.slider.add_mark(30, Gtk.PositionType.BOTTOM, "30%")
+        self.slider.add_mark(50, Gtk.PositionType.BOTTOM, "50%")
+        self.slider.add_mark(75, Gtk.PositionType.BOTTOM, "75%")
+        self.slider.add_mark(100, Gtk.PositionType.BOTTOM, "100%")
+        slider_row.add_suffix(self.slider)
+        manual_group.add(slider_row)
+
+        # Manual Action Buttons
+        manual_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        manual_btns.set_homogeneous(True)
+        manual_btns.set_margin_top(8)
+        manual_btns.set_margin_bottom(8)
+        manual_btns.set_margin_start(12)
+        manual_btns.set_margin_end(12)
+
+        btn_fix = Gtk.Button(label="🔒 Fijar Velocidad")
+        btn_fix.add_css_class("pill")
+        btn_fix.connect("clicked", self.on_apply_fix)
+        manual_btns.append(btn_fix)
+
+        btn_automax = Gtk.Button(label="📈 Auto con Tope (AutoMax)")
+        btn_automax.add_css_class("pill")
+        btn_automax.connect("clicked", self.on_apply_automax)
+        manual_btns.append(btn_automax)
+
+        manual_group.add(manual_btns)
+
+        # Apply CSS style for pills and accent
+        self.setup_css()
+
+        # Start periodic background timer (every 2.5 seconds)
+        GLib.timeout_add_seconds(3, self.periodic_update)
+        self.update_sensors_async()
+
+    def setup_css(self):
+        css_provider = Gtk.CssProvider()
+        css_data = """
+        .pill {
+            border-radius: 9999px;
+            padding: 4px 12px;
+            font-weight: bold;
+        }
+        .heading {
+            font-weight: 700;
+        }
+        """
+        css_provider.load_from_data(css_data.encode())
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(),
+            css_provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+    def show_toast(self, message):
+        toast = Adw.Toast(title=message)
+        toast.set_timeout(3)
+        self.toast_overlay.add_toast(toast)
+
+    def on_apply_fix(self, _):
+        val = int(self.slider.get_value())
+        self.set_mode("fix", f"Velocidad Fija al {val}%", str(val))
+
+    def on_apply_automax(self, _):
+        val = int(self.slider.get_value())
+        self.set_mode("automax", f"AutoMax (Tope {val}%)", str(val))
+
+    def set_mode(self, mode_name, display_title, extra_arg=None):
+        def worker():
+            cmd = ["sudo", "/usr/local/bin/aorus-fan", mode_name]
+            if extra_arg:
+                cmd.append(extra_arg)
+            try:
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+                if res.returncode == 0:
+                    GLib.idle_add(self.show_toast, f"✓ {display_title} aplicado")
+                    GLib.idle_add(self.update_sensors_async)
+                else:
+                    GLib.idle_add(self.show_toast, f"✗ Error: {res.stderr.strip() or res.stdout.strip()}")
+            except Exception as e:
+                GLib.idle_add(self.show_toast, f"✗ Error al ejecutar: {e}")
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def periodic_update(self):
+        self.update_sensors_async()
+        return True
+
+    def update_sensors_async(self):
+        def worker():
+            # 1. Fetch Temperatures
+            cpu_t = "N/A"
+            gpu_t = "N/A"
+            try:
+                out = subprocess.check_output(["sensors", "coretemp-isa-0000"], text=True, stderr=subprocess.DEVNULL)
+                m = re.search(r'Package id 0:\s+\+?([0-9\.]+°C)', out)
+                if m:
+                    cpu_t = m.group(1)
+            except Exception:
+                try:
+                    out = subprocess.check_output(["sensors"], text=True, stderr=subprocess.DEVNULL)
+                    m = re.search(r'(?:Package|CPU|Core 0):\s+\+?([0-9\.]+°C)', out)
+                    if m:
+                        cpu_t = m.group(1)
+                except Exception:
+                    pass
+
+            try:
+                out = subprocess.check_output(["nvidia-smi", "--query-gpu=temperature.gpu", "--format=csv,noheader,nounits"], text=True, stderr=subprocess.DEVNULL)
+                val = out.strip()
+                if val:
+                    gpu_t = f"{val}°C"
+            except Exception:
+                pass
+
+            # 2. Fetch Fan Status via sudo p37ec-aorus15g
+            fan0_pct = 0
+            fan1_pct = 0
+            fan0_rpm = 0
+            fan1_rpm = 0
+            active_mode = "Desconocido"
+
+            try:
+                res = subprocess.run(["sudo", "/usr/local/bin/p37ec-aorus15g"], capture_output=True, text=True, timeout=4)
+                if res.returncode == 0:
+                    text = res.stdout
+                    m_mode = re.search(r'Fan current mode:\s+(.+)', text)
+                    if m_mode:
+                        active_mode = m_mode.group(1).strip()
+                    m_f0_pct = re.search(r'Fan0 speed \(%\)[^:]*:\s+(\d+)%', text)
+                    if m_f0_pct:
+                        fan0_pct = int(m_f0_pct.group(1))
+                    m_f1_pct = re.search(r'Fan1 speed \(%\)[^:]*:\s+(\d+)%', text)
+                    if m_f1_pct:
+                        fan1_pct = int(m_f1_pct.group(1))
+                    m_f0_rpm = re.search(r'Fan0 speed \(RPM\)[^:]*:\s+(\d+)\s+RPM', text)
+                    if m_f0_rpm:
+                        fan0_rpm = int(m_f0_rpm.group(1))
+                    m_f1_rpm = re.search(r'Fan1 speed \(RPM\)[^:]*:\s+(\d+)\s+RPM', text)
+                    if m_f1_rpm:
+                        fan1_rpm = int(m_f1_rpm.group(1))
+            except Exception:
+                pass
+
+            # Update UI on Main Thread
+            GLib.idle_add(self.apply_ui_updates, cpu_t, gpu_t, active_mode, fan0_pct, fan1_pct, fan0_rpm, fan1_rpm)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def apply_ui_updates(self, cpu_t, gpu_t, active_mode, f0_pct, f1_pct, f0_rpm, f1_rpm):
+        self.temp_label.set_text(f"CPU: {cpu_t}  |  GPU: {gpu_t}")
+        
+        self.fan0_row.set_subtitle(f"{f0_rpm} RPM ({f0_pct}%)")
+        self.fan0_bar.set_value(f0_pct)
+
+        self.fan1_row.set_subtitle(f"{f1_rpm} RPM ({f1_pct}%)")
+        self.fan1_bar.set_value(f1_pct)
+
+        self.mode_row.set_subtitle(active_mode)
+        self.mode_badge.set_text(active_mode.replace(" mode", ""))
+
+def main():
+    app = AorusFanApp()
+    sys.exit(app.run(sys.argv))
+
+if __name__ == "__main__":
+    main()

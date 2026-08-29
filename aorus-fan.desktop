@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Aorus Fan Control
+GenericName=Controlador de Ventiladores
+Comment=Controlador de ventiladores y monitoreo térmico para Gigabyte Aorus
+Exec=/home/gaoxg/aorus-fan-control/aorus-fan-gui
+Icon=aorus-fan
+Terminal=false
+Type=Application
+Categories=System;Settings;HardwareSettings;
+StartupNotify=true
+Keywords=fan;ventilador;aorus;gigabyte;temperatura;cooling;
