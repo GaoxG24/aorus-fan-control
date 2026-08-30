@@ -108,6 +108,8 @@ Puedes usar estos comandos en cualquier terminal:
 - Super + Impr Pant    : Captura de pantalla completa.
 - Super + Q            : Cerrar ventana actual.
 - Ctrl + Shift + Esc   : Administrador de tareas (Mission Center).
+- Super + 1, 2, 3... 9 : Cambiar al escritorio (espacio de trabajo) 1, 2, 3... 9.
+- Super + Shift + 1..9 : Mover la ventana actual al escritorio 1, 2, 3... 9.
 
 ================================================================================
                        ¡Software Listo y Respaldado!
