@@ -22,9 +22,18 @@ if [[ $EUID -ne 0 ]]; then
     exec sudo "$0" "$@"
 fi
 
-ensure_battery_module() {
-    if [[ ! -d /sys/devices/platform/gigabyte_laptop ]]; then
+get_sysfs_battery_dir() {
+    if [[ -d /sys/devices/platform/aorus_laptop ]]; then
+        echo "/sys/devices/platform/aorus_laptop"
+    elif [[ -d /sys/devices/platform/gigabyte_laptop ]]; then
+        echo "/sys/devices/platform/gigabyte_laptop"
+    else
         modprobe aorus-laptop 2>/dev/null || modprobe gigabyte-laptop 2>/dev/null || true
+        if [[ -d /sys/devices/platform/aorus_laptop ]]; then
+            echo "/sys/devices/platform/aorus_laptop"
+        elif [[ -d /sys/devices/platform/gigabyte_laptop ]]; then
+            echo "/sys/devices/platform/gigabyte_laptop"
+        fi
     fi
 }
 
@@ -86,7 +95,7 @@ case "$cmd" in
         [[ -n "$gpu_temp" ]] && echo "    GPU Temp:  ${gpu_temp}°C"
         
         # Batería
-        ensure_battery_module
+        BAT_DIR=$(get_sysfs_battery_dir)
         echo ""
         echo "  [Batería]"
         if [[ -f /sys/class/power_supply/BAT1/capacity ]]; then
@@ -94,9 +103,9 @@ case "$cmd" in
             bat_status=$(cat /sys/class/power_supply/BAT1/status 2>/dev/null || echo "Desconocido")
             echo "    Nivel actual:    ${bat_cap}% ($bat_status)"
         fi
-        if [[ -f /sys/devices/platform/gigabyte_laptop/charge_limit ]]; then
-            chg_lim=$(cat /sys/devices/platform/gigabyte_laptop/charge_limit)
-            chg_mod=$(cat /sys/devices/platform/gigabyte_laptop/charge_mode 2>/dev/null || echo "1")
+        if [[ -n "$BAT_DIR" && -f "$BAT_DIR/charge_limit" ]]; then
+            chg_lim=$(cat "$BAT_DIR/charge_limit")
+            chg_mod=$(cat "$BAT_DIR/charge_mode" 2>/dev/null || echo "1")
             if [[ "$chg_mod" == "0" || "$chg_lim" == "100" ]]; then
                 echo "    Límite de carga: 100% (Desactivado / Carga completa)"
             else
@@ -184,13 +193,13 @@ case "$cmd" in
         echo "[+] Modo de ventilador establecido en: AUTOMAX ($2%)"
         ;;
     battery|bateria)
-        ensure_battery_module
+        BAT_DIR=$(get_sysfs_battery_dir)
         subcmd="${2:-status}"
         case "$subcmd" in
             status)
-                if [[ -f /sys/devices/platform/gigabyte_laptop/charge_limit ]]; then
-                    lim=$(cat /sys/devices/platform/gigabyte_laptop/charge_limit)
-                    mod=$(cat /sys/devices/platform/gigabyte_laptop/charge_mode)
+                if [[ -n "$BAT_DIR" && -f "$BAT_DIR/charge_limit" ]]; then
+                    lim=$(cat "$BAT_DIR/charge_limit")
+                    mod=$(cat "$BAT_DIR/charge_mode")
                     echo "Límite de carga actual: ${lim}% (Modo: $mod)"
                 else
                     echo "[-] Controlador de batería no disponible aún. Ejecuta 'sudo modprobe aorus-laptop'."
@@ -202,28 +211,28 @@ case "$cmd" in
                     echo "[-] Error: El límite debe estar entre 60 y 100."
                     exit 1
                 fi
-                if [[ -d /sys/devices/platform/gigabyte_laptop ]]; then
-                    echo 1 > /sys/devices/platform/gigabyte_laptop/charge_mode
-                    echo "$val" > /sys/devices/platform/gigabyte_laptop/charge_limit
+                if [[ -n "$BAT_DIR" && -d "$BAT_DIR" ]]; then
+                    echo 1 > "$BAT_DIR/charge_mode"
+                    echo "$val" > "$BAT_DIR/charge_limit"
                     echo "[+] Límite de carga de batería establecido en: ${val}%"
                 else
-                    echo "[-] Error: Driver aorus-laptop no cargado."
+                    echo "[-] Error: Driver aorus-laptop no encontrado."
                     exit 1
                 fi
                 ;;
             60|80|100)
                 val="$subcmd"
-                if [[ -d /sys/devices/platform/gigabyte_laptop ]]; then
+                if [[ -n "$BAT_DIR" && -d "$BAT_DIR" ]]; then
                     if [[ "$val" == "100" ]]; then
-                        echo 0 > /sys/devices/platform/gigabyte_laptop/charge_mode
-                        echo 100 > /sys/devices/platform/gigabyte_laptop/charge_limit
+                        echo 0 > "$BAT_DIR/charge_mode"
+                        echo 100 > "$BAT_DIR/charge_limit"
                     else
-                        echo 1 > /sys/devices/platform/gigabyte_laptop/charge_mode
-                        echo "$val" > /sys/devices/platform/gigabyte_laptop/charge_limit
+                        echo 1 > "$BAT_DIR/charge_mode"
+                        echo "$val" > "$BAT_DIR/charge_limit"
                     fi
                     echo "[+] Límite de carga de batería establecido en: ${val}%"
                 else
-                    echo "[-] Error: Driver aorus-laptop no cargado."
+                    echo "[-] Error: Driver aorus-laptop no encontrado."
                     exit 1
                 fi
                 ;;

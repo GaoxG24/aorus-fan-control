@@ -17,6 +17,12 @@ from gi.repository import Gtk, Adw, GLib, Gio, Gdk
 
 APP_ID = "org.cachyos.aoruscontrolcenter"
 
+def get_battery_sysfs_dir():
+    for path in ["/sys/devices/platform/aorus_laptop", "/sys/devices/platform/gigabyte_laptop"]:
+        if os.path.exists(path):
+            return path
+    return None
+
 class AorusFanApp(Adw.Application):
     def __init__(self):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE)
@@ -195,7 +201,7 @@ class MainWindow(Adw.ApplicationWindow):
         # Battery Status Row
         self.bat_row = Adw.ActionRow(title="Estado de la Batería", subtitle="Cargando...")
         self.bat_row.set_icon_name("battery-symbolic")
-        self.bat_badge = Gtk.Label(label="100%")
+        self.bat_badge = Gtk.Label(label="--%")
         self.bat_badge.add_css_class("pill")
         self.bat_badge.add_css_class("heading")
         self.bat_row.add_suffix(self.bat_badge)
@@ -394,17 +400,21 @@ class MainWindow(Adw.ApplicationWindow):
                         bat_status = {"Charging": "Cargando", "Discharging": "Descargando", "Full": "Llena", "Not charging": "Conectada (No carga)"}.get(st, st)
                 
                 # Check charge limit
-                lim_path = "/sys/devices/platform/gigabyte_laptop/charge_limit"
-                mod_path = "/sys/devices/platform/gigabyte_laptop/charge_mode"
-                if os.path.exists(lim_path):
-                    with open(lim_path, "r") as f:
-                        lim_val = f.read().strip()
-                    with open(mod_path, "r") as f:
-                        mod_val = f.read().strip()
-                    if mod_val == "0" or lim_val == "100":
-                        charge_lim = "100% (Sin límite)"
-                    else:
-                        charge_lim = f"{lim_val}%"
+                bat_dir = get_battery_sysfs_dir()
+                if bat_dir:
+                    lim_path = os.path.join(bat_dir, "charge_limit")
+                    mod_path = os.path.join(bat_dir, "charge_mode")
+                    if os.path.exists(lim_path):
+                        with open(lim_path, "r") as f:
+                            lim_val = f.read().strip()
+                        mod_val = "1"
+                        if os.path.exists(mod_path):
+                            with open(mod_path, "r") as f:
+                                mod_val = f.read().strip()
+                        if mod_val == "0" or lim_val == "100":
+                            charge_lim = "100% (Sin límite)"
+                        else:
+                            charge_lim = f"{lim_val}%"
             except Exception:
                 pass
 

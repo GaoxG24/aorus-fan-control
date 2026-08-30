@@ -1,0 +1,113 @@
+================================================================================
+          AORUS CONTROL CENTER PARA LINUX (CACHYOS / ARCH / WAYLAND)
+                   Control de Ventiladores y Límite de Batería
+                             Modelo: AORUS 15P XD
+================================================================================
+
+Este software fue desarrollado a medida para solucionar la falta del Gigabyte
+Control Center en Linux, permitiendo controlar a bajo nivel el Embedded 
+Controller (EC) para regular ventiladores, limitar la carga de la batería y 
+monitorear temperaturas en tiempo real.
+
+--------------------------------------------------------------------------------
+1. ¿QUÉ CONTIENE ESTA CARPETA?
+--------------------------------------------------------------------------------
+- aorus-fan         : Script CLI principal para la terminal.
+- aorus-fan-gui     : Aplicación gráfica nativa moderna (GTK4 + Libadwaita).
+- p37ec-aorus15g.c  : Código fuente en C para la comunicación directa con el EC.
+- install.sh        : Instalador automatizado para /usr/local/bin.
+- uninstall.sh      : Desinstalador limpio.
+- aorus-fan.desktop : Lanzador de escritorio para el menú de aplicaciones.
+- aorus-fan.svg     : Icono de alta resolución para la interfaz y el sistema.
+- INSTRUCCIONES.txt : Esta guía paso a paso.
+
+--------------------------------------------------------------------------------
+2. INSTALACIÓN RÁPIDA (EN TU SISTEMA ACTUAL)
+--------------------------------------------------------------------------------
+Para instalar o actualizar los binarios en tu sistema:
+
+  1. Abre tu terminal y entra a esta carpeta:
+     cd ~/aorus-fan-control
+
+  2. Ejecuta el instalador con permisos de administrador:
+     sudo ./install.sh
+
+  3. Habilita los permisos sin contraseña para que la app gráfica funcione 100% fluida:
+     echo "gaoxg ALL=(ALL) NOPASSWD: /usr/local/bin/aorus-fan, /usr/local/bin/p37ec-aorus15g, /usr/local/bin/set-fan-mode" | sudo tee /etc/sudoers.d/aorus-fan
+
+--------------------------------------------------------------------------------
+3. CÓMO INSTALAR DESDE CERO (SI FORMATEAS E INSTALAS CACHYOS/ARCH NUEVO)
+--------------------------------------------------------------------------------
+Si en el futuro borras Windows y dejas solo CachyOS:
+
+  Paso 1: Instala las dependencias necesarias:
+    sudo pacman -S --needed base-devel gcc git python-gobject gtk4 libadwaita lm_sensors
+    yay -S gigabyte-laptop-wmi-dkms-git
+
+  Paso 2: Descomprime tu respaldo:
+    tar -xzf aorus-fan-control-backup.tar.gz
+    cd aorus-fan-control
+
+  Paso 3: Instala en el sistema:
+    sudo ./install.sh
+
+  Paso 4: Agrega la regla de sudoers:
+    echo "$USER ALL=(ALL) NOPASSWD: /usr/local/bin/aorus-fan, /usr/local/bin/p37ec-aorus15g, /usr/local/bin/set-fan-mode" | sudo tee /etc/sudoers.d/aorus-fan
+
+--------------------------------------------------------------------------------
+4. USO DE LA APLICACIÓN GRÁFICA (GUI)
+--------------------------------------------------------------------------------
+- Puedes abrirla desde tu menú de aplicaciones (Super + A) buscando:
+  "Aorus Control Center"
+
+- O lanzarla directamente desde la terminal con:
+  aorus-fan-gui &
+
+Funciones en la interfaz gráfica:
+- Monitoreo en vivo de Temperatura CPU, Temperatura GPU RTX 3070 y RPM de ventiladores.
+- Botones de perfiles rápidos: Silencioso, Normal (Auto), Gaming y Deep Control.
+- Deslizador de ventilador para fijar velocidad manual (30% al 100%).
+- Botones de batería: 60% (Longevidad), 80% (Equilibrado recomendado), 100% (Viajes).
+- Deslizador de batería para personalizar cualquier límite entre 60% y 100%.
+
+--------------------------------------------------------------------------------
+5. COMANDOS POR TERMINAL (CLI)
+--------------------------------------------------------------------------------
+Puedes usar estos comandos en cualquier terminal:
+
+[ ESTADO GENERAL ]
+  sudo aorus-fan status            -> Muestra temps, RPM, modo y estado de batería.
+
+[ VENTILADORES ]
+  sudo aorus-fan normal            -> Modo automático estándar de fábrica.
+  sudo aorus-fan quiet             -> Modo silencioso (bajas RPM para oficina).
+  sudo aorus-fan gaming            -> Modo gaming / máximo flujo de aire.
+  sudo aorus-fan deepcontrol       -> Modo de control térmico profundo.
+  sudo aorus-fan fix 60            -> Fija la velocidad al 60%.
+  sudo aorus-fan fix 100           -> Ventiladores al 100% (máxima disipación).
+  sudo aorus-fan automax 85        -> Curva automática con tope máximo al 85%.
+
+[ BATERÍA / LÍMITE DE CARGA ]
+  sudo aorus-fan battery status    -> Muestra el límite y modo actual de carga.
+  sudo aorus-fan battery 80        -> Activa límite de carga al 80% (Recomendado).
+  sudo aorus-fan battery 60        -> Activa límite al 60% (Ideal para jugar enchufado).
+  sudo aorus-fan battery 100       -> Desactiva el límite (Carga completa al 100%).
+  sudo aorus-fan battery limit 75  -> Fija un límite personalizado (ejemplo: 75%).
+
+--------------------------------------------------------------------------------
+6. ATAJOS DE TECLADO CONFIGURADOS EN NIRI
+--------------------------------------------------------------------------------
+- Super + A            : Abrir menú de aplicaciones (Noctalia Launcher).
+- Super + B            : Abrir navegador web (Brave Origin).
+- Super + Enter        : Abrir terminal (Alacritty).
+- Super + E            : Explorador de archivos (Nautilus).
+- Super + Espacio      : Cambiar idioma de teclado (Inglés <-> Español).
+- Alt + Shift          : Cambiar idioma de teclado (Atajo alternativo).
+- Impr Pant (PrtScn)   : Captura de pantalla interactiva (Área/Recorte).
+- Super + Impr Pant    : Captura de pantalla completa.
+- Shift + Impr Pant    : Captura de ventana activa.
+- Super + Q            : Cerrar ventana actual.
+
+================================================================================
+                       ¡Software Listo y Respaldado!
+================================================================================
