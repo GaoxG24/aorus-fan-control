@@ -212,18 +212,7 @@ case "$cmd" in
                     exit 1
                 fi
                 if [[ -n "$BAT_DIR" && -d "$BAT_DIR" ]]; then
-                    echo 1 > "$BAT_DIR/charge_mode"
-                    echo "$val" > "$BAT_DIR/charge_limit"
-                    echo "[+] Límite de carga de batería establecido en: ${val}%"
-                else
-                    echo "[-] Error: Driver aorus-laptop no encontrado."
-                    exit 1
-                fi
-                ;;
-            60|80|100)
-                val="$subcmd"
-                if [[ -n "$BAT_DIR" && -d "$BAT_DIR" ]]; then
-                    if [[ "$val" == "100" ]]; then
+                    if [[ "$val" -ge 100 ]]; then
                         echo 0 > "$BAT_DIR/charge_mode"
                         echo 100 > "$BAT_DIR/charge_limit"
                     else
@@ -237,7 +226,25 @@ case "$cmd" in
                 fi
                 ;;
             *)
-                echo "Uso: aorus-fan battery [status | limit <60-100> | 60 | 80 | 100]"
+                if [[ "$subcmd" =~ ^[0-9]+$ ]] && [ "$subcmd" -ge 60 ] && [ "$subcmd" -le 100 ]; then
+                    val="$subcmd"
+                    if [[ -n "$BAT_DIR" && -d "$BAT_DIR" ]]; then
+                        if [[ "$val" -ge 100 ]]; then
+                            echo 0 > "$BAT_DIR/charge_mode"
+                            echo 100 > "$BAT_DIR/charge_limit"
+                        else
+                            echo 1 > "$BAT_DIR/charge_mode"
+                            echo "$val" > "$BAT_DIR/charge_limit"
+                        fi
+                        echo "[+] Límite de carga de batería establecido en: ${val}%"
+                    else
+                        echo "[-] Error: Driver aorus-laptop no encontrado."
+                        exit 1
+                    fi
+                else
+                    echo "Uso: aorus-fan battery [status | <60-100> | limit <60-100>]"
+                    exit 1
+                fi
                 ;;
         esac
         ;;
