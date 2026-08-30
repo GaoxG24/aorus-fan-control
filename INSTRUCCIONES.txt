@@ -105,8 +105,8 @@ Puedes usar estos comandos en cualquier terminal:
 - Alt + Shift          : Cambiar idioma de teclado (Atajo alternativo).
 - Impr Pant (PrtScn)   : Captura de pantalla interactiva (Área/Recorte).
 - Super + Impr Pant    : Captura de pantalla completa.
-- Shift + Impr Pant    : Captura de ventana activa.
 - Super + Q            : Cerrar ventana actual.
+- Ctrl + Shift + Esc   : Administrador de tareas (Mission Center).
 
 ================================================================================
                        ¡Software Listo y Respaldado!
