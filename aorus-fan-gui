@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Aorus Fan Control GUI for Linux (CachyOS / Niri / Wayland)
+Aorus Control Center (Fans & Battery) for Linux (CachyOS / Niri / Wayland)
 Built with GTK4 and Libadwaita
 """
 
@@ -15,7 +15,7 @@ gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk
 
-APP_ID = "org.cachyos.aorusfancontrol"
+APP_ID = "org.cachyos.aoruscontrolcenter"
 
 class AorusFanApp(Adw.Application):
     def __init__(self):
@@ -29,9 +29,9 @@ class AorusFanApp(Adw.Application):
 
 class MainWindow(Adw.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title="Aorus Fan Control")
-        self.set_default_size(520, 680)
-        self.set_size_request(420, 560)
+        super().__init__(application=app, title="Aorus Control Center")
+        self.set_default_size(540, 780)
+        self.set_size_request(440, 600)
 
         # Main Toast Overlay
         self.toast_overlay = Adw.ToastOverlay()
@@ -43,7 +43,7 @@ class MainWindow(Adw.ApplicationWindow):
 
         # Header Bar
         header = Adw.HeaderBar()
-        title_widget = Adw.WindowTitle(title="Aorus Fan Control", subtitle="Gigabyte Aorus 15P")
+        title_widget = Adw.WindowTitle(title="Aorus Control Center", subtitle="Gigabyte Aorus 15P XD")
         header.set_title_widget(title_widget)
 
         refresh_btn = Gtk.Button(icon_name="view-refresh-symbolic")
@@ -51,11 +51,6 @@ class MainWindow(Adw.ApplicationWindow):
         refresh_btn.connect("clicked", lambda _: self.update_sensors_async())
         header.pack_end(refresh_btn)
         main_box.append(header)
-
-        # Banner for sudo permissions if needed
-        self.banner = Adw.Banner(title="Se requieren permisos de superusuario (sudo) para controlar los ventiladores.")
-        self.banner.set_revealed(False)
-        main_box.append(self.banner)
 
         # Scrolled content
         scrolled = Gtk.ScrolledWindow()
@@ -70,7 +65,7 @@ class MainWindow(Adw.ApplicationWindow):
         # -------------------------------------------------------------
         # 1. Hardware Monitoring Group
         # -------------------------------------------------------------
-        mon_group = Adw.PreferencesGroup(title="Monitoreo en Tiempo Real")
+        mon_group = Adw.PreferencesGroup(title="Monitoreo de Hardware y Temperaturas")
         page.add(mon_group)
 
         # Temperature Box Row
@@ -104,22 +99,21 @@ class MainWindow(Adw.ApplicationWindow):
         self.fan1_row.add_suffix(self.fan1_bar)
         mon_group.add(self.fan1_row)
 
-        # Current Mode Row
-        self.mode_row = Adw.ActionRow(title="Modo Actual Activo", subtitle="Desconocido")
+        # Current Fan Mode Row
+        self.mode_row = Adw.ActionRow(title="Modo de Ventiladores Activo", subtitle="Cargando...")
         self.mode_row.set_icon_name("emblem-default-symbolic")
-        self.mode_badge = Gtk.Label(label="Cargando...")
+        self.mode_badge = Gtk.Label(label="Normal")
         self.mode_badge.add_css_class("pill")
         self.mode_badge.add_css_class("heading")
         self.mode_row.add_suffix(self.mode_badge)
         mon_group.add(self.mode_row)
 
         # -------------------------------------------------------------
-        # 2. Preset Profiles Group
+        # 2. Fan Profiles Group
         # -------------------------------------------------------------
-        profiles_group = Adw.PreferencesGroup(title="Perfiles Predefinidos")
+        profiles_group = Adw.PreferencesGroup(title="Perfiles de Ventiladores")
         page.add(profiles_group)
 
-        # Quick Buttons Grid
         btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         btn_box.set_homogeneous(True)
         btn_box.set_margin_top(4)
@@ -127,50 +121,45 @@ class MainWindow(Adw.ApplicationWindow):
         btn_box.set_margin_start(12)
         btn_box.set_margin_end(12)
 
-        # Quiet Button
         self.btn_quiet = Gtk.Button(label="🔇 Silencioso")
         self.btn_quiet.add_css_class("flat")
         self.btn_quiet.set_tooltip_text("Modo silencioso (bajas RPM para trabajo de oficina)")
-        self.btn_quiet.connect("clicked", lambda _: self.set_mode("quiet", "Modo Silencioso"))
+        self.btn_quiet.connect("clicked", lambda _: self.set_fan_mode("quiet", "Modo Silencioso"))
         btn_box.append(self.btn_quiet)
 
-        # Normal Button
         self.btn_normal = Gtk.Button(label="⚙️ Normal")
         self.btn_normal.add_css_class("suggested-action")
         self.btn_normal.set_tooltip_text("Modo automático de fábrica")
-        self.btn_normal.connect("clicked", lambda _: self.set_mode("normal", "Modo Normal"))
+        self.btn_normal.connect("clicked", lambda _: self.set_fan_mode("normal", "Modo Normal"))
         btn_box.append(self.btn_normal)
 
-        # Gaming Button
         self.btn_gaming = Gtk.Button(label="🚀 Gaming")
         self.btn_gaming.add_css_class("destructive-action")
         self.btn_gaming.set_tooltip_text("Alto rendimiento y enfriamiento agresivo")
-        self.btn_gaming.connect("clicked", lambda _: self.set_mode("gaming", "Modo Gaming"))
+        self.btn_gaming.connect("clicked", lambda _: self.set_fan_mode("gaming", "Modo Gaming"))
         btn_box.append(self.btn_gaming)
 
-        # Deep Control
         self.btn_deep = Gtk.Button(label="❄️ Deep Ctrl")
         self.btn_deep.add_css_class("flat")
         self.btn_deep.set_tooltip_text("Modo de control profundo")
-        self.btn_deep.connect("clicked", lambda _: self.set_mode("deepcontrol", "Modo Deep Control"))
+        self.btn_deep.connect("clicked", lambda _: self.set_fan_mode("deepcontrol", "Modo Deep Control"))
         btn_box.append(self.btn_deep)
 
         profiles_group.add(btn_box)
 
         # -------------------------------------------------------------
-        # 3. Manual Speed Control Group (Fix / AutoMax)
+        # 3. Manual Speed Slider
         # -------------------------------------------------------------
-        manual_group = Adw.PreferencesGroup(title="Control Manual de Velocidad")
+        manual_group = Adw.PreferencesGroup(title="Velocidad Manual de Ventiladores")
         page.add(manual_group)
 
-        # Slider Row
         slider_row = Adw.ActionRow(title="Porcentaje de Velocidad")
         self.slider = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 30, 100, 5)
         self.slider.set_value(60)
         self.slider.set_draw_value(True)
         self.slider.set_value_pos(Gtk.PositionType.RIGHT)
         self.slider.set_hexpand(True)
-        self.slider.set_size_request(200, -1)
+        self.slider.set_size_request(180, -1)
         self.slider.add_mark(30, Gtk.PositionType.BOTTOM, "30%")
         self.slider.add_mark(50, Gtk.PositionType.BOTTOM, "50%")
         self.slider.add_mark(75, Gtk.PositionType.BOTTOM, "75%")
@@ -178,7 +167,6 @@ class MainWindow(Adw.ApplicationWindow):
         slider_row.add_suffix(self.slider)
         manual_group.add(slider_row)
 
-        # Manual Action Buttons
         manual_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         manual_btns.set_homogeneous(True)
         manual_btns.set_margin_top(8)
@@ -198,10 +186,73 @@ class MainWindow(Adw.ApplicationWindow):
 
         manual_group.add(manual_btns)
 
+        # -------------------------------------------------------------
+        # 4. Battery Charge Limiter Group
+        # -------------------------------------------------------------
+        bat_group = Adw.PreferencesGroup(title="Cuidado y Límite de Carga de Batería")
+        page.add(bat_group)
+
+        # Battery Status Row
+        self.bat_row = Adw.ActionRow(title="Estado de la Batería", subtitle="Cargando...")
+        self.bat_row.set_icon_name("battery-symbolic")
+        self.bat_badge = Gtk.Label(label="100%")
+        self.bat_badge.add_css_class("pill")
+        self.bat_badge.add_css_class("heading")
+        self.bat_row.add_suffix(self.bat_badge)
+        bat_group.add(self.bat_row)
+
+        # Quick Battery Limit Buttons
+        bat_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        bat_btns.set_homogeneous(True)
+        bat_btns.set_margin_top(8)
+        bat_btns.set_margin_bottom(8)
+        bat_btns.set_margin_start(12)
+        bat_btns.set_margin_end(12)
+
+        btn_b60 = Gtk.Button(label="🛡️ 60% Longevidad\n(Uso en escritorio)")
+        btn_b60.add_css_class("flat")
+        btn_b60.connect("clicked", lambda _: self.set_battery_limit(60, "Modo Longevidad (60%)"))
+        bat_btns.append(btn_b60)
+
+        btn_b80 = Gtk.Button(label="⚖️ 80% Equilibrado\n(Recomendado)")
+        btn_b80.add_css_class("suggested-action")
+        btn_b80.connect("clicked", lambda _: self.set_battery_limit(80, "Modo Equilibrado (80%)"))
+        bat_btns.append(btn_b80)
+
+        btn_b100 = Gtk.Button(label="🔋 100% Completa\n(Para viajes)")
+        btn_b100.add_css_class("flat")
+        btn_b100.connect("clicked", lambda _: self.set_battery_limit(100, "Carga Completa (100%)"))
+        bat_btns.append(btn_b100)
+
+        bat_group.add(bat_btns)
+
+        # Battery Slider Row
+        bat_slider_row = Adw.ActionRow(title="Límite Personalizado")
+        self.bat_slider = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 60, 100, 5)
+        self.bat_slider.set_value(80)
+        self.bat_slider.set_draw_value(True)
+        self.bat_slider.set_value_pos(Gtk.PositionType.RIGHT)
+        self.bat_slider.set_hexpand(True)
+        self.bat_slider.set_size_request(180, -1)
+        self.bat_slider.add_mark(60, Gtk.PositionType.BOTTOM, "60%")
+        self.bat_slider.add_mark(80, Gtk.PositionType.BOTTOM, "80%")
+        self.bat_slider.add_mark(100, Gtk.PositionType.BOTTOM, "100%")
+        bat_slider_row.add_suffix(self.bat_slider)
+        bat_group.add(bat_slider_row)
+
+        btn_apply_bat = Gtk.Button(label="⚡ Aplicar Límite de Batería")
+        btn_apply_bat.add_css_class("pill")
+        btn_apply_bat.set_margin_start(12)
+        btn_apply_bat.set_margin_end(12)
+        btn_apply_bat.set_margin_top(4)
+        btn_apply_bat.set_margin_bottom(12)
+        btn_apply_bat.connect("clicked", lambda _: self.set_battery_limit(int(self.bat_slider.get_value()), f"Límite al {int(self.bat_slider.get_value())}%"))
+        bat_group.add(btn_apply_bat)
+
         # Apply CSS style for pills and accent
         self.setup_css()
 
-        # Start periodic background timer (every 2.5 seconds)
+        # Start periodic background timer (every 3 seconds)
         GLib.timeout_add_seconds(3, self.periodic_update)
         self.update_sensors_async()
 
@@ -231,13 +282,13 @@ class MainWindow(Adw.ApplicationWindow):
 
     def on_apply_fix(self, _):
         val = int(self.slider.get_value())
-        self.set_mode("fix", f"Velocidad Fija al {val}%", str(val))
+        self.set_fan_mode("fix", f"Velocidad Fija al {val}%", str(val))
 
     def on_apply_automax(self, _):
         val = int(self.slider.get_value())
-        self.set_mode("automax", f"AutoMax (Tope {val}%)", str(val))
+        self.set_fan_mode("automax", f"AutoMax (Tope {val}%)", str(val))
 
-    def set_mode(self, mode_name, display_title, extra_arg=None):
+    def set_fan_mode(self, mode_name, display_title, extra_arg=None):
         def worker():
             cmd = ["sudo", "/usr/local/bin/aorus-fan", mode_name]
             if extra_arg:
@@ -246,6 +297,21 @@ class MainWindow(Adw.ApplicationWindow):
                 res = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
                 if res.returncode == 0:
                     GLib.idle_add(self.show_toast, f"✓ {display_title} aplicado")
+                    GLib.idle_add(self.update_sensors_async)
+                else:
+                    GLib.idle_add(self.show_toast, f"✗ Error: {res.stderr.strip() or res.stdout.strip()}")
+            except Exception as e:
+                GLib.idle_add(self.show_toast, f"✗ Error al ejecutar: {e}")
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def set_battery_limit(self, limit_pct, display_title):
+        def worker():
+            cmd = ["sudo", "/usr/local/bin/aorus-fan", "battery", str(limit_pct)]
+            try:
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+                if res.returncode == 0:
+                    GLib.idle_add(self.show_toast, f"✓ {display_title} activado")
                     GLib.idle_add(self.update_sensors_async)
                 else:
                     GLib.idle_add(self.show_toast, f"✗ Error: {res.stderr.strip() or res.stdout.strip()}")
@@ -290,7 +356,7 @@ class MainWindow(Adw.ApplicationWindow):
             fan1_pct = 0
             fan0_rpm = 0
             fan1_rpm = 0
-            active_mode = "Desconocido"
+            active_mode = "Normal"
 
             try:
                 res = subprocess.run(["sudo", "/usr/local/bin/p37ec-aorus15g"], capture_output=True, text=True, timeout=4)
@@ -314,12 +380,40 @@ class MainWindow(Adw.ApplicationWindow):
             except Exception:
                 pass
 
+            # 3. Fetch Battery Info & Charge Limit
+            bat_pct = "--%"
+            bat_status = "Batería"
+            charge_lim = "100%"
+            try:
+                if os.path.exists("/sys/class/power_supply/BAT1/capacity"):
+                    with open("/sys/class/power_supply/BAT1/capacity", "r") as f:
+                        bat_pct = f"{f.read().strip()}%"
+                if os.path.exists("/sys/class/power_supply/BAT1/status"):
+                    with open("/sys/class/power_supply/BAT1/status", "r") as f:
+                        st = f.read().strip()
+                        bat_status = {"Charging": "Cargando", "Discharging": "Descargando", "Full": "Llena", "Not charging": "Conectada (No carga)"}.get(st, st)
+                
+                # Check charge limit
+                lim_path = "/sys/devices/platform/gigabyte_laptop/charge_limit"
+                mod_path = "/sys/devices/platform/gigabyte_laptop/charge_mode"
+                if os.path.exists(lim_path):
+                    with open(lim_path, "r") as f:
+                        lim_val = f.read().strip()
+                    with open(mod_path, "r") as f:
+                        mod_val = f.read().strip()
+                    if mod_val == "0" or lim_val == "100":
+                        charge_lim = "100% (Sin límite)"
+                    else:
+                        charge_lim = f"{lim_val}%"
+            except Exception:
+                pass
+
             # Update UI on Main Thread
-            GLib.idle_add(self.apply_ui_updates, cpu_t, gpu_t, active_mode, fan0_pct, fan1_pct, fan0_rpm, fan1_rpm)
+            GLib.idle_add(self.apply_ui_updates, cpu_t, gpu_t, active_mode, fan0_pct, fan1_pct, fan0_rpm, fan1_rpm, bat_pct, bat_status, charge_lim)
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def apply_ui_updates(self, cpu_t, gpu_t, active_mode, f0_pct, f1_pct, f0_rpm, f1_rpm):
+    def apply_ui_updates(self, cpu_t, gpu_t, active_mode, f0_pct, f1_pct, f0_rpm, f1_rpm, bat_pct, bat_status, charge_lim):
         self.temp_label.set_text(f"CPU: {cpu_t}  |  GPU: {gpu_t}")
         
         self.fan0_row.set_subtitle(f"{f0_rpm} RPM ({f0_pct}%)")
@@ -330,6 +424,9 @@ class MainWindow(Adw.ApplicationWindow):
 
         self.mode_row.set_subtitle(active_mode)
         self.mode_badge.set_text(active_mode.replace(" mode", ""))
+
+        self.bat_row.set_subtitle(f"{bat_status}  •  Límite activo: {charge_lim}")
+        self.bat_badge.set_text(bat_pct)
 
 def main():
     app = AorusFanApp()

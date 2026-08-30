@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# aorus-fan: Fan Control Utility for Gigabyte Aorus 15P / 15G Laptops on Linux
+# aorus-fan & battery: Control Utility for Gigabyte Aorus / Aero Laptops on Linux
 # ==============================================================================
 
-# Locate p37ec-aorus15g binary
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if command -v p37ec-aorus15g &>/dev/null; then
     BIN="p37ec-aorus15g"
@@ -14,39 +13,43 @@ elif [[ -x "/usr/local/bin/p37ec-aorus15g" ]]; then
 elif [[ -x "$HOME/.local/bin/p37ec-aorus15g" ]]; then
     BIN="$HOME/.local/bin/p37ec-aorus15g"
 else
-    echo "Error: 'p37ec-aorus15g' binary not found. Please compile or run install.sh first." >&2
+    echo "Error: 'p37ec-aorus15g' binary not found." >&2
     exit 1
 fi
 
-# Ensure root privileges for EC access
+# Ensure root privileges for hardware access
 if [[ $EUID -ne 0 ]]; then
-    echo "[!] Se requieren permisos de superusuario (root) para interactuar con el Embedded Controller."
-    echo "    Ejecutando con sudo..."
     exec sudo "$0" "$@"
 fi
 
+ensure_battery_module() {
+    if [[ ! -d /sys/devices/platform/gigabyte_laptop ]]; then
+        modprobe aorus-laptop 2>/dev/null || modprobe gigabyte-laptop 2>/dev/null || true
+    fi
+}
+
 display_help() {
-    echo "========================================================"
-    echo "  Aorus 15P / 15G Fan Control Utility for Linux"
-    echo "========================================================"
-    echo "Uso: $(basename "$0") [COMANDO] [VALOR]"
+    echo "================================================================"
+    echo "       Aorus Control Center (Ventiladores & Batería)            "
+    echo "================================================================"
+    echo "Uso: $(basename "$0") [COMANDO] [OPCIONES]"
     echo ""
-    echo "Comandos disponibles:"
-    echo "  status            Muestra el estado actual de ventiladores y temperaturas"
+    echo "Comandos de Ventiladores:"
+    echo "  status            Muestra temperaturas, RPM y límite de batería"
     echo "  normal | auto     Modo automático estándar de fábrica"
-    echo "  quiet             Modo silencioso (reduce RPM para menor ruido)"
-    echo "  gaming            Modo gaming / alto rendimiento (mayor flujo de aire)"
-    echo "  deepcontrol       Modo de control profundo (curva agresiva)"
-    echo "  fix <30-100>      Fija la velocidad de los ventiladores al % especificado"
-    echo "  automax <30-100>  Modo automático con límite máximo de velocidad"
+    echo "  quiet             Modo silencioso (reduce RPM)"
+    echo "  gaming            Modo gaming / alto rendimiento"
+    echo "  deepcontrol       Modo control profundo"
+    echo "  fix <30-100>      Fija la velocidad de ventilador al % indicado"
+    echo "  automax <30-100>  Modo automático con límite de velocidad"
     echo ""
-    echo "Ejemplos:"
-    echo "  sudo $(basename "$0") status"
-    echo "  sudo $(basename "$0") gaming"
-    echo "  sudo $(basename "$0") quiet"
-    echo "  sudo $(basename "$0") fix 60      # Fija la velocidad al 60%"
-    echo "  sudo $(basename "$0") fix 100     # Ventiladores al 100% (máxima disipación)"
-    echo "========================================================"
+    echo "Comandos de Batería (Límite de carga):"
+    echo "  battery status    Muestra el estado y límite actual de carga"
+    echo "  battery limit <60-100>   Fija el límite de carga (ej. 80 o 60)"
+    echo "  battery 60        Modo longevidad (60% para usar siempre enchufada)"
+    echo "  battery 80        Modo equilibrado (80% recomendado)"
+    echo "  battery 100       Modo carga completa (100%)"
+    echo "================================================================"
 }
 
 validate_fan_speed() {
@@ -67,9 +70,9 @@ case "$cmd" in
         exit 0
         ;;
     status)
-        echo "========================================================"
-        echo "           ESTADO DEL SISTEMA Y VENTILADORES            "
-        echo "========================================================"
+        echo "================================================================"
+        echo "              ESTADO DEL HARDWARE - AORUS 15P                   "
+        echo "================================================================"
         
         # Temperaturas
         cpu_temp=$(sensors coretemp-isa-0000 2>/dev/null | awk '/Package id 0:/ {print $4}' | tr -d '+')
@@ -79,11 +82,26 @@ case "$cmd" in
         gpu_temp=$(nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null)
         
         echo "  [Temperaturas]"
-        if [[ -n "$cpu_temp" ]]; then
-            echo "    CPU Temp:  $cpu_temp"
+        [[ -n "$cpu_temp" ]] && echo "    CPU Temp:  $cpu_temp"
+        [[ -n "$gpu_temp" ]] && echo "    GPU Temp:  ${gpu_temp}°C"
+        
+        # Batería
+        ensure_battery_module
+        echo ""
+        echo "  [Batería]"
+        if [[ -f /sys/class/power_supply/BAT1/capacity ]]; then
+            bat_cap=$(cat /sys/class/power_supply/BAT1/capacity)
+            bat_status=$(cat /sys/class/power_supply/BAT1/status 2>/dev/null || echo "Desconocido")
+            echo "    Nivel actual:    ${bat_cap}% ($bat_status)"
         fi
-        if [[ -n "$gpu_temp" ]]; then
-            echo "    GPU Temp:  ${gpu_temp}°C"
+        if [[ -f /sys/devices/platform/gigabyte_laptop/charge_limit ]]; then
+            chg_lim=$(cat /sys/devices/platform/gigabyte_laptop/charge_limit)
+            chg_mod=$(cat /sys/devices/platform/gigabyte_laptop/charge_mode 2>/dev/null || echo "1")
+            if [[ "$chg_mod" == "0" || "$chg_lim" == "100" ]]; then
+                echo "    Límite de carga: 100% (Desactivado / Carga completa)"
+            else
+                echo "    Límite de carga: ${chg_lim}% (Activo)"
+            fi
         fi
         echo ""
         
@@ -96,7 +114,7 @@ case "$cmd" in
         "$BIN" 0x0D.0 0
         "$BIN" 0x0D.7 0
         "$BIN" 0x0C.4 0
-        echo "[+] Modo de ventilador establecido en: NORMAL (Automático de fábrica)"
+        echo "[+] Modo de ventilador establecido en: NORMAL"
         ;;
     quiet|silencioso)
         "$BIN" 0x08.6 0
@@ -105,7 +123,7 @@ case "$cmd" in
         "$BIN" 0x0D.7 0
         "$BIN" 0x0C.4 0
         "$BIN" 0x08.6 1
-        echo "[+] Modo de ventilador establecido en: QUIET (Silencioso)"
+        echo "[+] Modo de ventilador establecido en: QUIET"
         ;;
     gaming)
         "$BIN" 0x08.6 0
@@ -114,7 +132,7 @@ case "$cmd" in
         "$BIN" 0x0D.7 0
         "$BIN" 0x0C.4 0
         "$BIN" 0x0C.4 1
-        echo "[+] Modo de ventilador establecido en: GAMING (Alto rendimiento)"
+        echo "[+] Modo de ventilador establecido en: GAMING"
         ;;
     deepcontrol)
         "$BIN" 0x08.6 0
@@ -127,8 +145,7 @@ case "$cmd" in
         ;;
     fix)
         if [[ -z "$2" ]]; then
-            echo "[-] Error: Debes especificar el porcentaje de velocidad (entre 30 y 100)."
-            echo "    Ejemplo: sudo $(basename "$0") fix 60"
+            echo "[-] Error: Debes indicar el porcentaje (30 a 100)."
             exit 1
         fi
         hex_val=$(validate_fan_speed "$2")
@@ -144,12 +161,11 @@ case "$cmd" in
         "$BIN" 0xB0 "$hex_val"
         "$BIN" 0xB1 "$hex_val"
         "$BIN" 0x06.4 1
-        echo "[+] Modo de ventilador establecido en: FIX (Fijo a $2%)"
+        echo "[+] Modo de ventilador establecido en: FIX ($2%)"
         ;;
     automax)
         if [[ -z "$2" ]]; then
-            echo "[-] Error: Debes especificar el porcentaje límite (entre 30 y 100)."
-            echo "    Ejemplo: sudo $(basename "$0") automax 85"
+            echo "[-] Error: Debes indicar el porcentaje (30 a 100)."
             exit 1
         fi
         hex_val=$(validate_fan_speed "$2")
@@ -165,11 +181,59 @@ case "$cmd" in
         "$BIN" 0xB0 "$hex_val"
         "$BIN" 0xB1 "$hex_val"
         "$BIN" 0x0D.0 1
-        echo "[+] Modo de ventilador establecido en: AUTOMAX (Tope de $2%)"
+        echo "[+] Modo de ventilador establecido en: AUTOMAX ($2%)"
+        ;;
+    battery|bateria)
+        ensure_battery_module
+        subcmd="${2:-status}"
+        case "$subcmd" in
+            status)
+                if [[ -f /sys/devices/platform/gigabyte_laptop/charge_limit ]]; then
+                    lim=$(cat /sys/devices/platform/gigabyte_laptop/charge_limit)
+                    mod=$(cat /sys/devices/platform/gigabyte_laptop/charge_mode)
+                    echo "Límite de carga actual: ${lim}% (Modo: $mod)"
+                else
+                    echo "[-] Controlador de batería no disponible aún. Ejecuta 'sudo modprobe aorus-laptop'."
+                fi
+                ;;
+            limit|set)
+                val="$3"
+                if [[ -z "$val" || "$val" -lt 60 || "$val" -gt 100 ]]; then
+                    echo "[-] Error: El límite debe estar entre 60 y 100."
+                    exit 1
+                fi
+                if [[ -d /sys/devices/platform/gigabyte_laptop ]]; then
+                    echo 1 > /sys/devices/platform/gigabyte_laptop/charge_mode
+                    echo "$val" > /sys/devices/platform/gigabyte_laptop/charge_limit
+                    echo "[+] Límite de carga de batería establecido en: ${val}%"
+                else
+                    echo "[-] Error: Driver aorus-laptop no cargado."
+                    exit 1
+                fi
+                ;;
+            60|80|100)
+                val="$subcmd"
+                if [[ -d /sys/devices/platform/gigabyte_laptop ]]; then
+                    if [[ "$val" == "100" ]]; then
+                        echo 0 > /sys/devices/platform/gigabyte_laptop/charge_mode
+                        echo 100 > /sys/devices/platform/gigabyte_laptop/charge_limit
+                    else
+                        echo 1 > /sys/devices/platform/gigabyte_laptop/charge_mode
+                        echo "$val" > /sys/devices/platform/gigabyte_laptop/charge_limit
+                    fi
+                    echo "[+] Límite de carga de batería establecido en: ${val}%"
+                else
+                    echo "[-] Error: Driver aorus-laptop no cargado."
+                    exit 1
+                fi
+                ;;
+            *)
+                echo "Uso: aorus-fan battery [status | limit <60-100> | 60 | 80 | 100]"
+                ;;
+        esac
         ;;
     *)
-        echo "[-] Modo no reconocido: '$cmd'"
-        echo ""
+        echo "[-] Comando no reconocido: '$cmd'"
         display_help
         exit 1
         ;;
