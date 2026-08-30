@@ -38,7 +38,7 @@ class AorusFanWindow(Adw.ApplicationWindow):
         super().__init__(**kwargs)
 
         self.set_title("Aorus Control Center")
-        self.set_default_size(540, 820)
+        self.set_default_size(540, 840)
 
         # Main Box
         main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
@@ -259,65 +259,6 @@ class AorusFanWindow(Adw.ApplicationWindow):
         rgb_group = Adw.PreferencesGroup(title="Iluminación y Efectos de Teclado RGB (Aorus Fusion)")
         page.add(rgb_group)
 
-        # Dynamic Effects Grid Row 1
-        effects_box1 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        effects_box1.set_homogeneous(True)
-        effects_box1.set_margin_start(12)
-        effects_box1.set_margin_end(12)
-        effects_box1.set_margin_top(8)
-
-        btn_wave = Gtk.Button(label="🌊 Ola Arcoíris")
-        btn_wave.add_css_class("suggested-action")
-        btn_wave.connect("clicked", lambda _: self.set_rgb_effect("wave", int(self.rgb_slider.get_value()), "Ola Arcoíris"))
-        effects_box1.append(btn_wave)
-
-        btn_breath = Gtk.Button(label="🫁 Respiración")
-        btn_breath.add_css_class("flat")
-        btn_breath.connect("clicked", lambda _: self.set_rgb_effect("breathing", int(self.rgb_slider.get_value()), "Respiración"))
-        effects_box1.append(btn_breath)
-
-        btn_neon = Gtk.Button(label="⚡ Neón")
-        btn_neon.add_css_class("flat")
-        btn_neon.connect("clicked", lambda _: self.set_rgb_effect("neon", int(self.rgb_slider.get_value()), "Neón"))
-        effects_box1.append(btn_neon)
-
-        btn_ripple = Gtk.Button(label="💧 Expansión")
-        btn_ripple.add_css_class("flat")
-        btn_ripple.connect("clicked", lambda _: self.set_rgb_effect("ripple", int(self.rgb_slider.get_value()), "Onda Expansiva"))
-        effects_box1.append(btn_ripple)
-
-        rgb_group.add(effects_box1)
-
-        # Dynamic Effects Grid Row 2
-        effects_box2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        effects_box2.set_homogeneous(True)
-        effects_box2.set_margin_start(12)
-        effects_box2.set_margin_end(12)
-        effects_box2.set_margin_top(6)
-        effects_box2.set_margin_bottom(8)
-
-        btn_rain = Gtk.Button(label="🌧️ Lluvia")
-        btn_rain.add_css_class("flat")
-        btn_rain.connect("clicked", lambda _: self.set_rgb_effect("raindrop", int(self.rgb_slider.get_value()), "Gota de Lluvia"))
-        effects_box2.append(btn_rain)
-
-        btn_flash = Gtk.Button(label="⌨️ Destello")
-        btn_flash.add_css_class("flat")
-        btn_flash.connect("clicked", lambda _: self.set_rgb_effect("flash_on_keypress", int(self.rgb_slider.get_value()), "Destello al Pulsar"))
-        effects_box2.append(btn_flash)
-
-        btn_rotate = Gtk.Button(label="🔄 Rotación")
-        btn_rotate.add_css_class("flat")
-        btn_rotate.connect("clicked", lambda _: self.set_rgb_effect("rotate", int(self.rgb_slider.get_value()), "Rotación"))
-        effects_box2.append(btn_rotate)
-
-        btn_off = Gtk.Button(label="⛔ Apagado")
-        btn_off.add_css_class("destructive-action")
-        btn_off.connect("clicked", lambda _: self.set_rgb_effect("off", 0, "Luces Apagadas"))
-        effects_box2.append(btn_off)
-
-        rgb_group.add(effects_box2)
-
         # Quick Static Colors Row
         color_row = Adw.ActionRow(title="Colores Estáticos")
         color_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
@@ -358,6 +299,65 @@ class AorusFanWindow(Adw.ApplicationWindow):
         self.rgb_slider.add_mark(100, Gtk.PositionType.BOTTOM, "100%")
         rgb_slider_row.add_suffix(self.rgb_slider)
         rgb_group.add(rgb_slider_row)
+
+        # Dynamic Effects Grid Row 1
+        effects_box1 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        effects_box1.set_homogeneous(True)
+        effects_box1.set_margin_start(12)
+        effects_box1.set_margin_end(12)
+        effects_box1.set_margin_top(8)
+
+        btn_wave = Gtk.Button(label="🌊 Ola Arcoíris")
+        btn_wave.add_css_class("suggested-action")
+        btn_wave.connect("clicked", lambda _: self.set_rgb_effect("wave", int(self.rgb_slider.get_value()), "Ola Arcoíris"))
+        effects_box1.append(btn_wave)
+
+        btn_breath = Gtk.Button(label="🫁 Respiración")
+        btn_breath.add_css_class("flat")
+        btn_breath.connect("clicked", lambda _: self.set_rgb_effect("breathing", int(self.rgb_slider.get_value()), "Respiración"))
+        effects_box1.append(btn_breath)
+
+        btn_neon = Gtk.Button(label="⚡ Neón")
+        btn_neon.add_css_class("flat")
+        btn_neon.connect("clicked", lambda _: self.set_rgb_effect("neon", int(self.rgb_slider.get_value()), "Neón"))
+        effects_box1.append(btn_neon)
+
+        btn_ripple = Gtk.Button(label="💧 Expansión")
+        btn_ripple.add_css_class("flat")
+        btn_ripple.connect("clicked", lambda _: self.set_rgb_effect("ripple", int(self.rgb_slider.get_value()), "Onda Expansiva"))
+        effects_box1.append(btn_ripple)
+
+        rgb_group.add(effects_box1)
+
+        # Dynamic Effects Grid Row 2
+        effects_box2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        effects_box2.set_homogeneous(True)
+        effects_box2.set_margin_start(12)
+        effects_box2.set_margin_end(12)
+        effects_box2.set_margin_top(6)
+        effects_box2.set_margin_bottom(12)
+
+        btn_rain = Gtk.Button(label="🌧️ Lluvia")
+        btn_rain.add_css_class("flat")
+        btn_rain.connect("clicked", lambda _: self.set_rgb_effect("raindrop", int(self.rgb_slider.get_value()), "Gota de Lluvia"))
+        effects_box2.append(btn_rain)
+
+        btn_flash = Gtk.Button(label="⌨️ Destello")
+        btn_flash.add_css_class("flat")
+        btn_flash.connect("clicked", lambda _: self.set_rgb_effect("flash", int(self.rgb_slider.get_value()), "Destello al Pulsar"))
+        effects_box2.append(btn_flash)
+
+        btn_rotate = Gtk.Button(label="🔄 Rotación")
+        btn_rotate.add_css_class("flat")
+        btn_rotate.connect("clicked", lambda _: self.set_rgb_effect("rotate", int(self.rgb_slider.get_value()), "Rotación"))
+        effects_box2.append(btn_rotate)
+
+        btn_off = Gtk.Button(label="⛔ Apagado")
+        btn_off.add_css_class("destructive-action")
+        btn_off.connect("clicked", lambda _: self.set_rgb_effect("off", 0, "Luces Apagadas"))
+        effects_box2.append(btn_off)
+
+        rgb_group.add(effects_box2)
 
         # Apply CSS style for pills and accent
         self.setup_css()
@@ -422,14 +422,19 @@ class AorusFanWindow(Adw.ApplicationWindow):
 
     def set_rgb_effect(self, mode_or_color, brightness=100, display_title=None):
         def worker():
+            b_val = brightness
+            if b_val <= 0 and mode_or_color.lower() != "off":
+                b_val = 100
+                GLib.idle_add(self.rgb_slider.set_value, 100)
             title = display_title or mode_or_color.upper()
-            cmd = ["sudo", "/usr/local/bin/aorus-fan", "rgb", str(mode_or_color), str(brightness)]
+            cmd = ["sudo", "/usr/local/bin/aorus-fan", "rgb", str(mode_or_color), str(b_val)]
             try:
                 res = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
                 if res.returncode == 0:
                     GLib.idle_add(self.show_toast, f"✓ Teclado RGB: {title}")
                 else:
-                    GLib.idle_add(self.show_toast, f"✗ Error RGB: {res.stderr.strip() or res.stdout.strip()}")
+                    err_msg = res.stderr.strip() or res.stdout.strip()
+                    GLib.idle_add(self.show_toast, f"✗ Error RGB: {err_msg}")
             except Exception as e:
                 GLib.idle_add(self.show_toast, f"✗ Error al ejecutar RGB: {e}")
 

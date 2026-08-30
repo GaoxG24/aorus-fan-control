@@ -251,65 +251,16 @@ case "$cmd" in
     rgb|kbd|teclado)
         mode="${2:-wave}"
         bright="${3:-100}"
-        if [[ -f "$SCRIPT_DIR/aorus-rgb-ctl" ]]; then
-            "$SCRIPT_DIR/aorus-rgb-ctl" "$mode" "$bright"
-        elif [[ -f "/usr/local/bin/aorus-rgb-ctl" ]]; then
-            "/usr/local/bin/aorus-rgb-ctl" "$mode" "$bright"
+        speed="${4:-medium}"
+        if [[ -f "/usr/local/bin/aorus-rgb-ctl" ]]; then
+            /usr/local/bin/aorus-rgb-ctl "$mode" "$bright" "$speed"
+        elif [[ -f "$SCRIPT_DIR/aorus-rgb-ctl" ]]; then
+            "$SCRIPT_DIR/aorus-rgb-ctl" "$mode" "$bright" "$speed"
+        elif [[ -f "/home/gaoxg/aorus-fan-control/aorus-rgb-ctl" ]]; then
+            /home/gaoxg/aorus-fan-control/aorus-rgb-ctl "$mode" "$bright" "$speed"
         else
-            python3 -c "
-import sys, ctypes
-libusb = ctypes.CDLL('libusb-1.0.so.0')
-class libusb_context(ctypes.Structure): pass
-class libusb_device_handle(ctypes.Structure): pass
-libusb.libusb_init.argtypes = [ctypes.POINTER(ctypes.POINTER(libusb_context))]
-libusb.libusb_init.restype = ctypes.c_int
-libusb.libusb_open_device_with_vid_pid.argtypes = [ctypes.POINTER(libusb_context), ctypes.c_uint16, ctypes.c_uint16]
-libusb.libusb_open_device_with_vid_pid.restype = ctypes.POINTER(libusb_device_handle)
-libusb.libusb_control_transfer.argtypes = [ctypes.POINTER(libusb_device_handle), ctypes.c_uint8, ctypes.c_uint8, ctypes.c_uint16, ctypes.c_uint16, ctypes.c_char_p, ctypes.c_uint16, ctypes.c_uint]
-libusb.libusb_control_transfer.restype = ctypes.c_int
-libusb.libusb_close.argtypes = [ctypes.POINTER(libusb_device_handle)]
-libusb.libusb_exit.argtypes = [ctypes.POINTER(libusb_context)]
-MODES = {
-    'STATIC': b'\x08\x00\x01\x01\x32\x07\x01\xbb',
-    'BREATHING': b'\x08\x00\x02\x05\x32\x01\x01\xbc',
-    'WAVE': b'\x08\x00\x03\x08\x32\x08\x04\xae',
-    'OFF': b'\x08\x00\x03\x08\x00\x08\x04\xe0',
-    'NEON': b'\x08\x00\x08\x05\x32\x08\x01\xaf',
-    'RIPPLE': b'\x08\x00\x06\x05\x32\x01\x01\xb8',
-    'RAINBOW': b'\x08\x00\x09\x05\x32\x08\x01\xae',
-    'RAINDROP': b'\x08\x00\x0a\x05\x32\x08\x01\xad',
-    'FADE': b'\x08\x00\x04\x01\x32\x08\x01\xb7',
-    'ROTATE': b'\x08\x00\x0d\x05\x32\x01\x01\xb1',
-}
-COLORS = {'RED': 0x01, 'ROJO': 0x01, 'GREEN': 0x02, 'VERDE': 0x02, 'YELLOW': 0x03, 'AMARILLO': 0x03, 'BLUE': 0x04, 'AZUL': 0x04, 'ORANGE': 0x05, 'NARANJA': 0x05, 'VIOLET': 0x06, 'VIOLETA': 0x06, 'PURPLE': 0x06, 'WHITE': 0x07, 'BLANCO': 0x07, 'CYAN': 0x08}
-mode = '$mode'.upper()
-bright = int('$bright')
-bright_5 = (max(0, min(100, bright)) // 10) * 5
-if mode in COLORS:
-    c_val = COLORS[mode]
-    checksum = (244 - c_val - bright_5) & 0xFF
-    payload = bytes([0x08, 0x00, 0x01, 0x01, bright_5, c_val, 0x01, checksum])
-elif mode in MODES:
-    payload = bytearray(MODES[mode])
-    if len(payload) >= 8 and payload[2] == 0x01:
-        payload[4] = bright_5
-        payload[7] = (244 - payload[5] - bright_5) & 0xFF
-    payload = bytes(payload)
-else:
-    print('[-] Modo desconocido:', mode)
-    sys.exit(1)
-ctx = ctypes.POINTER(libusb_context)()
-libusb.libusb_init(ctypes.byref(ctx))
-h = libusb.libusb_open_device_with_vid_pid(ctx, 0x1044, 0x7a3f)
-if h:
-    libusb.libusb_control_transfer(h, 0x21, 0x09, 0x0300, 3, payload, len(payload), 1000)
-    libusb.libusb_close(h)
-    libusb.libusb_exit(ctx)
-    print(f'[+] Efecto RGB aplicado: {mode} ({bright}%)')
-else:
-    print('[-] No se pudo abrir dispositivo 1044:7a3f')
-    libusb.libusb_exit(ctx)
-"
+            echo "[-] Error: aorus-rgb-ctl no encontrado"
+            exit 1
         fi
         ;;
     *)
