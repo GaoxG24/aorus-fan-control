@@ -17,11 +17,13 @@ cp "$DIR/p37ec-aorus15g" /usr/local/bin/
 cp "$DIR/set-fan-mode.sh" /usr/local/bin/set-fan-mode
 cp "$DIR/aorus-fan" /usr/local/bin/aorus-fan
 cp "$DIR/aorus-fan-gui" /usr/local/bin/aorus-fan-gui
+cp "$DIR/aorus-rgb-ctl" /usr/local/bin/aorus-rgb-ctl
 
 chmod 755 /usr/local/bin/p37ec-aorus15g
 chmod 755 /usr/local/bin/set-fan-mode
 chmod 755 /usr/local/bin/aorus-fan
 chmod 755 /usr/local/bin/aorus-fan-gui
+chmod 755 /usr/local/bin/aorus-rgb-ctl
 
 echo "[*] Instalando icono y lanzador de escritorio..."
 mkdir -p /usr/share/icons/hicolor/scalable/apps /usr/share/applications

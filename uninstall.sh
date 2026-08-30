@@ -7,4 +7,8 @@ fi
 rm -f /usr/local/bin/p37ec-aorus15g
 rm -f /usr/local/bin/set-fan-mode
 rm -f /usr/local/bin/aorus-fan
-echo "[✓] Desinstalado de /usr/local/bin"
+rm -f /usr/local/bin/aorus-fan-gui
+rm -f /usr/local/bin/aorus-rgb-ctl
+rm -f /usr/share/applications/aorus-fan.desktop
+rm -f /usr/share/icons/hicolor/scalable/apps/aorus-fan.svg
+echo "[✓] Desinstalado completamente."

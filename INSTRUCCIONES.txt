@@ -94,6 +94,18 @@ Puedes usar estos comandos en cualquier terminal:
   sudo aorus-fan battery 100       -> Desactiva el límite (Carga completa al 100%).
   sudo aorus-fan battery limit 75  -> Fija un límite personalizado (ejemplo: 75%).
 
+[ ILUMINACIÓN / TECLADO RGB (AORUS FUSION) ]
+  sudo aorus-fan rgb wave          -> Efecto Ola Arcoíris dinámica (Wave RGB).
+  sudo aorus-fan rgb breathing     -> Efecto Respiración suave.
+  sudo aorus-fan rgb neon          -> Efecto Luces de Neón.
+  sudo aorus-fan rgb ripple        -> Efecto Onda Expansiva al pulsar.
+  sudo aorus-fan rgb raindrop      -> Efecto Gotas de Lluvia.
+  sudo aorus-fan rgb red 100       -> Color Rojo estático (Brillo 100%).
+  sudo aorus-fan rgb blue 80       -> Color Azul estático (Brillo 80%).
+  sudo aorus-fan rgb green 100     -> Color Verde estático.
+  sudo aorus-fan rgb white 100     -> Color Blanco estático.
+  sudo aorus-fan rgb off           -> Apagar luces del teclado.
+
 --------------------------------------------------------------------------------
 6. ATAJOS DE TECLADO CONFIGURADOS EN NIRI
 --------------------------------------------------------------------------------

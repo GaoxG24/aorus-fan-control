@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""
+AORUS 15P XD Keyboard RGB Controller
+Communicates directly with Chu Yuen / ITE 829x USB-HID Keyboard (1044:7a3f).
+"""
+
+import sys
+import ctypes
+
+# Native libusb bindings via ctypes
+try:
+    libusb = ctypes.CDLL('libusb-1.0.so.0')
+except Exception as e:
+    print(f"[-] Error cargando libusb-1.0: {e}")
+    sys.exit(1)
+
+class libusb_context(ctypes.Structure):
+    pass
+
+class libusb_device_handle(ctypes.Structure):
+    pass
+
+libusb.libusb_init.argtypes = [ctypes.POINTER(ctypes.POINTER(libusb_context))]
+libusb.libusb_init.restype = ctypes.c_int
+
+libusb.libusb_open_device_with_vid_pid.argtypes = [ctypes.POINTER(libusb_context), ctypes.c_uint16, ctypes.c_uint16]
+libusb.libusb_open_device_with_vid_pid.restype = ctypes.POINTER(libusb_device_handle)
+
+libusb.libusb_control_transfer.argtypes = [
+    ctypes.POINTER(libusb_device_handle),
+    ctypes.c_uint8, ctypes.c_uint8, ctypes.c_uint16, ctypes.c_uint16,
+    ctypes.c_char_p, ctypes.c_uint16, ctypes.c_uint
+]
+libusb.libusb_control_transfer.restype = ctypes.c_int
+
+libusb.libusb_close.argtypes = [ctypes.POINTER(libusb_device_handle)]
+libusb.libusb_exit.argtypes = [ctypes.POINTER(libusb_context)]
+
+MODES = {
+    'STATIC': b'\x08\x00\x01\x01\x32\x07\x01\xbb',
+    'BREATHING': b'\x08\x00\x02\x05\x32\x01\x01\xbc',
+    'WAVE': b'\x08\x00\x03\x08\x32\x08\x04\xae',
+    'WAVE_RANDOM': b'\x08\x00\x03\x08\x32\x08\x04\xae',
+    'WAVE_OFF': b'\x08\x00\x03\x08\x00\x08\x04\xe0',
+    'OFF': b'\x08\x00\x03\x08\x00\x08\x04\xe0',
+    'FADE_ON_KEYPRESS': b'\x08\x00\x04\x01\x32\x08\x01\xb7',
+    'MARQUEE': b'\x08\x00\x05\x05\x32\x01\x01\xb9',
+    'RIPPLE': b'\x08\x00\x06\x05\x32\x01\x01\xb8',
+    'FLASH_ON_KEYPRESS': b'\x08\x00\x07\x05\x32\x01\x01\xb7',
+    'NEON': b'\x08\x00\x08\x05\x32\x08\x01\xaf',
+    'RAINBOW_MARQUEE': b'\x08\x00\x09\x05\x32\x08\x01\xae',
+    'RAINDROP': b'\x08\x00\x0a\x05\x32\x08\x01\xad',
+    'CIRCLE_MARQUEE': b'\x08\x00\x0b\x05\x32\x01\x01\xb3',
+    'HEDGE': b'\x08\x00\x0c\x05\x32\x01\x01\xb2',
+    'ROTATE': b'\x08\x00\x0d\x05\x32\x01\x01\xb1',
+}
+
+COLORS = {
+    'RED': 0x01,
+    'ROJO': 0x01,
+    'GREEN': 0x02,
+    'VERDE': 0x02,
+    'YELLOW': 0x03,
+    'AMARILLO': 0x03,
+    'BLUE': 0x04,
+    'AZUL': 0x04,
+    'ORANGE': 0x05,
+    'NARANJA': 0x05,
+    'VIOLET': 0x06,
+    'VIOLETA': 0x06,
+    'PURPLE': 0x06,
+    'MORADO': 0x06,
+    'WHITE': 0x07,
+    'BLANCO': 0x07,
+    'CYAN': 0x08,
+}
+
+def send_payload(payload):
+    ctx = ctypes.POINTER(libusb_context)()
+    ret = libusb.libusb_init(ctypes.byref(ctx))
+    if ret != 0:
+        print("[-] Error inicializando libusb.")
+        return False
+
+    handle = libusb.libusb_open_device_with_vid_pid(ctx, 0x1044, 0x7a3f)
+    if not handle:
+        print("[-] No se pudo abrir el teclado AORUS (1044:7a3f). ¿Tienes permisos de root / sudo?")
+        libusb.libusb_exit(ctx)
+        return False
+
+    transferred = libusb.libusb_control_transfer(
+        handle,
+        0x21,       # bmRequestType: Host to Device | Class | Interface
+        0x09,       # bRequest: SET_REPORT
+        0x0300,     # wValue: Feature Report 0
+        3,          # wIndex: Interface 3
+        payload,
+        len(payload),
+        1000        # Timeout ms
+    )
+
+    libusb.libusb_close(handle)
+    libusb.libusb_exit(ctx)
+    return transferred == len(payload)
+
+def set_color(color_name, brightness=100):
+    c_val = COLORS.get(color_name.upper(), 0x07)
+    bright_5 = (max(0, min(100, int(brightness))) // 10) * 5
+    if bright_5 > 50:
+        bright_5 = 50
+    checksum = (244 - c_val - bright_5) & 0xFF
+    
+    payload = bytes([0x08, 0x00, 0x01, 0x01, bright_5, c_val, 0x01, checksum])
+    return send_payload(payload)
+
+def set_mode(mode_name, brightness=100):
+    mode_key = mode_name.upper().replace("-", "_").replace(" ", "_")
+    if mode_key in MODES:
+        payload = bytearray(MODES[mode_key])
+        if brightness != 100 and len(payload) >= 8:
+            bright_5 = (max(0, min(100, int(brightness))) // 10) * 5
+            payload[4] = bright_5
+            # recalculate checksum if static mode
+            if payload[2] == 0x01:
+                payload[7] = (244 - payload[5] - bright_5) & 0xFF
+        return send_payload(bytes(payload))
+    elif mode_key in COLORS:
+        return set_color(mode_key, brightness)
+    else:
+        print(f"[-] Modo o color desconocido: '{mode_name}'")
+        print("Modos disponibles: " + ", ".join(MODES.keys()))
+        print("Colores disponibles: " + ", ".join(set(COLORS.keys())))
+        return False
+
+def main():
+    if len(sys.argv) < 2:
+        print("Uso: aorus-rgb-ctl <MODO | COLOR> [BRILLO 0-100]")
+        print("Ejemplos:")
+        print("  aorus-rgb-ctl wave")
+        print("  aorus-rgb-ctl breathing")
+        print("  aorus-rgb-ctl red 80")
+        print("  aorus-rgb-ctl static blanco 100")
+        print("  aorus-rgb-ctl off")
+        sys.exit(1)
+
+    cmd = sys.argv[1]
+    bright = int(sys.argv[2]) if len(sys.argv) > 2 else 100
+
+    if cmd.lower() in ["color", "static", "estatico"] and len(sys.argv) > 2:
+        c_name = sys.argv[2]
+        b_val = int(sys.argv[3]) if len(sys.argv) > 3 else 100
+        ok = set_color(c_name, b_val)
+    else:
+        ok = set_mode(cmd, bright)
+
+    if ok:
+        print(f"[+] Efecto de teclado aplicado: {cmd.upper()} (Brillo: {bright}%)")
+    else:
+        sys.exit(1)
+
+if __name__ == "__main__":
+    main()
