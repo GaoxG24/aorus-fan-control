@@ -14,6 +14,7 @@ monitorear temperaturas en tiempo real.
 --------------------------------------------------------------------------------
 - aorus-fan         : Script CLI principal para la terminal.
 - aorus-fan-gui     : Aplicación gráfica nativa moderna (GTK4 + Libadwaita).
+- aorus-rgb-ctl     : Controlador directo USB para el teclado RGB (Aorus Fusion).
 - p37ec-aorus15g.c  : Código fuente en C para la comunicación directa con el EC.
 - install.sh        : Instalador automatizado para /usr/local/bin.
 - uninstall.sh      : Desinstalador limpio.
@@ -69,6 +70,10 @@ Funciones en la interfaz gráfica:
 - Deslizador de ventilador para fijar velocidad manual (30% al 100%).
 - Botones de batería: 60% (Longevidad), 80% (Equilibrado recomendado), 100% (Viajes).
 - Deslizador de batería para personalizar cualquier límite entre 60% y 100%.
+- Panel de Iluminación y Efectos RGB (Aorus Fusion):
+  * Efectos de hardware: Ola Arcoíris, Respiración, Neón, Onda Expansiva, Lluvia, Destello, Rotación y Apagar.
+  * Selector rápido de colores estáticos: Rojo, Naranja, Amarillo, Verde, Azul, Morado, Blanco, Cian.
+  * Deslizador de intensidad de brillo de luz (0% al 100%).
 
 --------------------------------------------------------------------------------
 5. COMANDOS POR TERMINAL (CLI)
