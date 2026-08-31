@@ -124,6 +124,9 @@ Puedes usar estos comandos en cualquier terminal:
 - Impr Pant (PrtScn)   : Captura de pantalla interactiva (Área/Recorte).
 - Super + Impr Pant    : Captura de pantalla completa.
 - Super + Q            : Cerrar ventana actual.
+- Super + V (o Super + T): Alternar ventana entre modo normal (mosaico) y flotante.
+- Super + F            : Maximizar ventana / columna.
+- Super + Shift + F    : Pantalla completa (Fullscreen).
 - Ctrl + Shift + Esc   : Administrador de tareas (Mission Center).
 - Super + 1, 2, 3... 9 : Cambiar al escritorio (espacio de trabajo) 1, 2, 3... 9.
 - Super + Shift + 1..9 : Mover la ventana actual al escritorio 1, 2, 3... 9.
