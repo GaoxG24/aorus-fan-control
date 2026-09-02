@@ -15,6 +15,7 @@ monitorear temperaturas en tiempo real.
 - aorus-fan         : Script CLI principal para la terminal.
 - aorus-fan-gui     : Aplicación gráfica nativa moderna (GTK4 + Libadwaita).
 - aorus-rgb-ctl     : Controlador directo USB para el teclado RGB (Aorus Fusion).
+- aorus-battery.service : Servicio systemd para mantener el límite de batería al encender.
 - p37ec-aorus15g.c  : Código fuente en C para la comunicación directa con el EC.
 - install.sh        : Instalador automatizado para /usr/local/bin.
 - uninstall.sh      : Desinstalador limpio.
@@ -70,6 +71,7 @@ Funciones en la interfaz gráfica:
 - Deslizador de ventilador para fijar velocidad manual (30% al 100%).
 - Botones de batería: 60% (Longevidad), 80% (Equilibrado recomendado), 100% (Viajes).
 - Deslizador de batería para personalizar cualquier límite entre 60% y 100%.
+  * Cualquier límite elegido se guarda de forma permanente y se aplica solo al encender o reiniciar.
 - Panel de Iluminación y Efectos RGB (Aorus Fusion):
   * Efectos de hardware: Ola Arcoíris, Respiración, Neón, Onda Expansiva, Lluvia, Destello, Rotación y Apagar.
   * Selector rápido de colores estáticos: Rojo, Naranja, Amarillo, Verde, Azul, Morado, Blanco, Cian.
@@ -92,12 +94,13 @@ Puedes usar estos comandos en cualquier terminal:
   sudo aorus-fan fix 100           -> Ventiladores al 100% (máxima disipación).
   sudo aorus-fan automax 85        -> Curva automática con tope máximo al 85%.
 
-[ BATERÍA / LÍMITE DE CARGA ]
-  sudo aorus-fan battery status    -> Muestra el límite y modo actual de carga.
-  sudo aorus-fan battery 80        -> Activa límite de carga al 80% (Recomendado).
-  sudo aorus-fan battery 60        -> Activa límite al 60% (Ideal para jugar enchufado).
+[ BATERÍA / LÍMITE DE CARGA (100% PERSISTENTE AL ARRANCAR) ]
+  sudo aorus-fan battery status    -> Muestra el límite actual y el valor persistente guardado.
+  sudo aorus-fan battery 80        -> Activa y guarda límite al 80% (Recomendado).
+  sudo aorus-fan battery 60        -> Activa y guarda límite al 60% (Ideal para jugar enchufado).
   sudo aorus-fan battery 100       -> Desactiva el límite (Carga completa al 100%).
-  sudo aorus-fan battery limit 75  -> Fija un límite personalizado (ejemplo: 75%).
+  sudo aorus-fan battery limit 75  -> Fija y guarda un límite personalizado (ejemplo: 75%).
+  sudo aorus-fan battery restore   -> Restaura el límite guardado (se ejecuta auto al arrancar).
 
 [ ILUMINACIÓN / TECLADO RGB (AORUS FUSION) ]
   sudo aorus-fan rgb wave          -> Efecto Ola Arcoíris dinámica (Wave RGB).

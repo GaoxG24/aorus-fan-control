@@ -22,6 +22,23 @@ if [[ $EUID -ne 0 ]]; then
     exec sudo "$0" "$@"
 fi
 
+CONFIG_DIR="/etc/aorus-fan"
+CONFIG_FILE="$CONFIG_DIR/battery_limit"
+
+save_battery_limit() {
+    local val="$1"
+    mkdir -p "$CONFIG_DIR" 2>/dev/null || true
+    echo "$val" > "$CONFIG_FILE" 2>/dev/null || true
+}
+
+get_saved_battery_limit() {
+    if [[ -f "$CONFIG_FILE" ]]; then
+        cat "$CONFIG_FILE" 2>/dev/null || echo "80"
+    else
+        echo "80"
+    fi
+}
+
 get_sysfs_battery_dir() {
     if [[ -d /sys/devices/platform/aorus_laptop ]]; then
         echo "/sys/devices/platform/aorus_laptop"
@@ -197,12 +214,34 @@ case "$cmd" in
         subcmd="${2:-status}"
         case "$subcmd" in
             status)
+                saved_lim=$(get_saved_battery_limit)
                 if [[ -n "$BAT_DIR" && -f "$BAT_DIR/charge_limit" ]]; then
                     lim=$(cat "$BAT_DIR/charge_limit")
                     mod=$(cat "$BAT_DIR/charge_mode")
-                    echo "Límite de carga actual: ${lim}% (Modo: $mod)"
+                    echo "Límite de carga actual: ${lim}% (Modo: $mod, Guardado persistente: ${saved_lim}%)"
                 else
                     echo "[-] Controlador de batería no disponible aún. Ejecuta 'sudo modprobe aorus-laptop'."
+                fi
+                ;;
+            restore|apply-saved|daemon)
+                val=$(get_saved_battery_limit)
+                for i in {1..10}; do
+                    BAT_DIR=$(get_sysfs_battery_dir)
+                    [[ -n "$BAT_DIR" && -d "$BAT_DIR" ]] && break
+                    sleep 0.5
+                done
+                if [[ -n "$BAT_DIR" && -d "$BAT_DIR" ]]; then
+                    if [[ "$val" -ge 100 ]]; then
+                        echo 0 > "$BAT_DIR/charge_mode"
+                        echo 100 > "$BAT_DIR/charge_limit"
+                    else
+                        echo 1 > "$BAT_DIR/charge_mode"
+                        echo "$val" > "$BAT_DIR/charge_limit"
+                    fi
+                    echo "[+] Límite persistente de batería restaurado en: ${val}%"
+                else
+                    echo "[-] Driver aorus-laptop no encontrado tras esperar."
+                    exit 1
                 fi
                 ;;
             limit|set)
@@ -219,7 +258,8 @@ case "$cmd" in
                         echo 1 > "$BAT_DIR/charge_mode"
                         echo "$val" > "$BAT_DIR/charge_limit"
                     fi
-                    echo "[+] Límite de carga de batería establecido en: ${val}%"
+                    save_battery_limit "$val"
+                    echo "[+] Límite de carga de batería establecido y guardado en: ${val}%"
                 else
                     echo "[-] Error: Driver aorus-laptop no encontrado."
                     exit 1
@@ -236,13 +276,14 @@ case "$cmd" in
                             echo 1 > "$BAT_DIR/charge_mode"
                             echo "$val" > "$BAT_DIR/charge_limit"
                         fi
-                        echo "[+] Límite de carga de batería establecido en: ${val}%"
+                        save_battery_limit "$val"
+                        echo "[+] Límite de carga de batería establecido y guardado en: ${val}%"
                     else
                         echo "[-] Error: Driver aorus-laptop no encontrado."
                         exit 1
                     fi
                 else
-                    echo "Uso: aorus-fan battery [status | <60-100> | limit <60-100>]"
+                    echo "Uso: aorus-fan battery [status | restore | <60-100> | limit <60-100>]"
                     exit 1
                 fi
                 ;;

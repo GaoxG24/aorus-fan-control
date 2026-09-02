@@ -23,6 +23,17 @@ def get_battery_sysfs_dir():
             return path
     return None
 
+def get_saved_battery_limit():
+    if os.path.exists("/etc/aorus-fan/battery_limit"):
+        try:
+            with open("/etc/aorus-fan/battery_limit", "r") as f:
+                val = int(f.read().strip())
+                if 60 <= val <= 100:
+                    return val
+        except Exception:
+            pass
+    return 80
+
 class AorusFanApp(Adw.Application):
     def __init__(self):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE)
@@ -233,7 +244,7 @@ class AorusFanWindow(Adw.ApplicationWindow):
         # Battery Slider Row
         bat_slider_row = Adw.ActionRow(title="Límite Personalizado")
         self.bat_slider = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 60, 100, 1)
-        self.bat_slider.set_value(78)
+        self.bat_slider.set_value(get_saved_battery_limit())
         self.bat_slider.set_draw_value(True)
         self.bat_slider.set_value_pos(Gtk.PositionType.RIGHT)
         self.bat_slider.set_hexpand(True)
@@ -498,7 +509,7 @@ class AorusFanWindow(Adw.ApplicationWindow):
                         if mod_val == "0" or lim_val == "100":
                             bat_lim_str = "100% (Sin límite)"
                         else:
-                            bat_lim_str = f"{lim_val}% (Activo)"
+                            bat_lim_str = f"{lim_val}% (Persistente)"
             except Exception:
                 pass
 

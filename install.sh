@@ -30,9 +30,33 @@ mkdir -p /usr/share/icons/hicolor/scalable/apps /usr/share/applications
 cp "$DIR/aorus-fan.svg" /usr/share/icons/hicolor/scalable/apps/
 cp "$DIR/aorus-fan.desktop" /usr/share/applications/
 
+echo "[*] Configurando persistencia del límite de batería en el arranque..."
+mkdir -p /etc/aorus-fan
+if [[ ! -f /etc/aorus-fan/battery_limit ]]; then
+    echo "80" > /etc/aorus-fan/battery_limit
+fi
+
+echo "[*] Instalando y habilitando servicio systemd de batería..."
+cp "$DIR/aorus-battery.service" /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now aorus-battery.service
+
+echo "[*] Instalando hook de reactivación tras suspensión..."
+mkdir -p /etc/systemd/system-sleep
+cat << 'SLEEP_EOF' > /etc/systemd/system-sleep/aorus-battery.sh
+#!/bin/sh
+case "$1/$2" in
+    post/*)
+        /usr/local/bin/aorus-fan battery restore >/dev/null 2>&1 || true
+        ;;
+esac
+SLEEP_EOF
+chmod 755 /etc/systemd/system-sleep/aorus-battery.sh
+
 echo ""
 echo "[✓] ¡Instalación completada con éxito!"
 echo "Ahora puedes:"
 echo " 1. Abrir 'Aorus Fan Control' desde tu menú de aplicaciones (Fuzzel / Rofi / Niri)."
 echo " 2. O ejecutar 'aorus-fan-gui' desde tu terminal."
-echo " 3. O usar el comando CLI 'sudo aorus-fan status / gaming / quiet / normal'."
+echo " 3. O usar el comando CLI 'sudo aorus-fan status / gaming / quiet / normal / battery 80'."
+echo " 4. El límite de batería ahora es 100% PERSISTENTE al encender o reiniciar."
