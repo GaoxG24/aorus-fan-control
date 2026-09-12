@@ -407,6 +407,11 @@ class AorusFanWindow(Adw.ApplicationWindow):
             try:
                 res = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
                 if res.returncode == 0:
+                    try:
+                        with open("/tmp/.aorus_fan_mode_state", "w") as sf:
+                            sf.write(profile_arg.split()[0].lower())
+                    except Exception:
+                        pass
                     GLib.idle_add(self.show_toast, f"✓ {display_title} aplicado")
                     GLib.idle_add(self.update_sensors_async)
                 else:
@@ -513,30 +518,45 @@ class AorusFanWindow(Adw.ApplicationWindow):
             except Exception:
                 pass
 
-            # 3. Fetch Fan EC Status
+            # 3. Fetch Fan Status safely via kernel hwmon (No sudo, no raw EC debugfs writes)
             f0_rpm, f0_pct = 0, 0
             f1_rpm, f1_pct = 0, 0
-            active_mode = "Desconocido"
+            active_mode = "Normal"
 
             try:
-                out = subprocess.check_output(["sudo", "/usr/local/bin/aorus-fan", "status"], text=True, stderr=subprocess.DEVNULL)
-                m = re.search(r'Fan current mode:\s+(.+)', out)
-                if m:
-                    active_mode = m.group(1).strip()
-                
-                m = re.search(r'Fan0 speed \(%\)\s+\[0xB3\]:\s+([0-9]+)%', out)
-                if m:
-                    f0_pct = int(m.group(1))
-                m = re.search(r'Fan1 speed \(%\)\s+\[0xB4\]:\s+([0-9]+)%', out)
-                if m:
-                    f1_pct = int(m.group(1))
+                import glob
+                for h_dir in glob.glob("/sys/class/hwmon/hwmon*"):
+                    try:
+                        n_path = os.path.join(h_dir, "name")
+                        if os.path.exists(n_path) and open(n_path).read().strip() == "aorus_laptop":
+                            f1_p = os.path.join(h_dir, "fan1_input")
+                            f2_p = os.path.join(h_dir, "fan2_input")
+                            p1_p = os.path.join(h_dir, "pwm1")
+                            p2_p = os.path.join(h_dir, "pwm2")
+                            if os.path.exists(f1_p):
+                                f0_rpm = int(open(f1_p).read().strip())
+                            if os.path.exists(f2_p):
+                                f1_rpm = int(open(f2_p).read().strip())
+                            if os.path.exists(p1_p):
+                                f0_pct = int(round(int(open(p1_p).read().strip()) / 2.29))
+                            if os.path.exists(p2_p):
+                                f1_pct = int(round(int(open(p2_p).read().strip()) / 2.29))
+                            break
+                    except Exception:
+                        pass
 
-                m = re.search(r'Fan0 speed \(RPM\)\s+\[0xFC\]:\s+([0-9]+)\s+RPM', out)
-                if m:
-                    f0_rpm = int(m.group(1))
-                m = re.search(r'Fan1 speed \(RPM\)\s+\[0xFE\]:\s+([0-9]+)\s+RPM', out)
-                if m:
-                    f1_rpm = int(m.group(1))
+                # Read active mode from state file
+                state_file = "/tmp/.aorus_fan_mode_state"
+                if os.path.exists(state_file):
+                    mode_key = open(state_file).read().strip().lower()
+                    mode_names = {
+                        "normal": "Normal",
+                        "gaming": "Gaming mode",
+                        "turbo": "Turbo 100%",
+                        "quiet": "Quiet mode",
+                        "deepcontrol": "Deep control"
+                    }
+                    active_mode = mode_names.get(mode_key, mode_key.capitalize())
             except Exception:
                 pass
 

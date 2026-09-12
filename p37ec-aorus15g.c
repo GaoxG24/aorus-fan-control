@@ -118,10 +118,9 @@ int main(int argc, char** args) {
       }
       printf("%d\n", value);
 
-  // Overall status
+  // Overall status (strictly READ ONLY - do not write to EC register 0x01 on status checks)
   } else {
-    // Setting the following bits causing the EC to activate (or at least activate fan controls)
-    write8(ec, 0x01, 0xA3);
+    // write8(ec, 0x01, 0xA3); // Removed: Writing to EC on periodic status check causes EC firmware hang/watchdog reset!
     unsigned char bit08_6 = read1(ec, 0x08, 6);
     unsigned char bit06_4 = read1(ec, 0x06, 4);
     unsigned char bit0D_0 = read1(ec, 0x0D, 0);

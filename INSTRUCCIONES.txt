@@ -134,6 +134,19 @@ Puedes usar estos comandos en cualquier terminal:
 - Super + 1, 2, 3... 9 : Cambiar al escritorio (espacio de trabajo) 1, 2, 3... 9.
 - Super + Shift + 1..9 : Mover la ventana actual al escritorio 1, 2, 3... 9.
 
+--------------------------------------------------------------------------------
+7. NOTAS DE ESTABILIDAD Y RENDIMIENTO (ACTUALIZACIÓN V2.1)
+--------------------------------------------------------------------------------
+- Monitoreo seguro de ventiladores:
+  La interfaz gráfica (GUI) ahora lee las RPM y velocidad directamente desde
+  el subsistema del kernel (/sys/class/hwmon/), de forma pasiva y sin requerir
+  privilegios de root ni ejecutar llamadas repetitivas a sudo.
+- Binario EC de solo lectura:
+  Se eliminó la re-inicialización invasiva de registros en las consultas de
+  estado de p37ec-aorus15g, garantizando que el hardware no sufra conflictos
+  de bus con el ACPI del sistema operativo mientras juegas a máxima potencia.
+
 ================================================================================
                        ¡Software Listo y Respaldado!
 ================================================================================
+
