@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="${1:-2.3.2}"
+VERSION="${1:-2.3.3}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ARCH="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
 PKG_NAME="aorus-fan-control"
@@ -23,7 +23,7 @@ Section: utils
 Priority: optional
 Architecture: $ARCH
 Maintainer: GaoxG24 <195970767+GaoxG24@users.noreply.github.com>
-Depends: libc6, python3, python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1, lm-sensors, libusb-1.0-0, policykit-1 | polkitd, libnotify-bin
+Depends: libc6, python3, python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1, lm-sensors, libusb-1.0-0, pkexec | policykit-1, polkitd | policykit-1, libnotify-bin
 Recommends: dkms
 Homepage: https://github.com/GaoxG24/aorus-fan-control
 Description: Aorus Control Center for Gigabyte Aorus / Aero laptops on Linux

@@ -36,7 +36,8 @@ install_deps_if_needed() {
     if command -v apt-get &>/dev/null; then
         echo "[*] Instalando dependencias con apt (Debian/Ubuntu)..."
         apt-get update
-        apt-get install -y gcc make python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 lm-sensors libusb-1.0-0 policykit-1 libnotify-bin
+        apt-get install -y gcc make python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 lm-sensors libusb-1.0-0 libnotify-bin
+        apt-get install -y pkexec polkitd || apt-get install -y policykit-1 || true
     elif command -v dnf &>/dev/null; then
         echo "[*] Instalando dependencias con dnf (Fedora/RHEL)..."
         dnf install -y gcc make python3 python3-gobject gtk4 libadwaita lm_sensors libusb1 polkit libnotify
