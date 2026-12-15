@@ -1,0 +1,12 @@
+[Unit]
+Description=Aorus USB-HID Hotkey Daemon (Fn+Esc Fan Toggle & Fn+F3/F4 Brightness)
+After=systemd-udevd.service
+
+[Service]
+Type=simple
+ExecStart=/bin/sh -c 'BIN=$(command -v aorus-hotkeyd || ([ -x /usr/bin/aorus-hotkeyd ] && echo /usr/bin/aorus-hotkeyd) || echo /usr/local/bin/aorus-hotkeyd); exec "$BIN"'
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

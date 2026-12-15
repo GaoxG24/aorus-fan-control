@@ -1,5 +1,5 @@
 Name:           aorus-fan-control
-Version:        2.2.0
+Version:        2.3.0
 Release:        1%{?dist}
 Summary:        Aorus Control Center for Gigabyte Aorus / Aero laptops on Linux
 
@@ -37,8 +37,8 @@ make install PREFIX=/usr DESTDIR=%{buildroot}
 %post
 if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
     systemctl daemon-reload >/dev/null 2>&1 || true
-    systemctl enable aorus-battery.service >/dev/null 2>&1 || true
-    systemctl start aorus-battery.service >/dev/null 2>&1 || true
+    systemctl enable aorus-battery.service aorus-hotkeyd.service >/dev/null 2>&1 || true
+    systemctl start aorus-battery.service aorus-hotkeyd.service >/dev/null 2>&1 || true
 fi
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -f -t %{_datadir}/icons/hicolor >/dev/null 2>&1 || true
@@ -49,7 +49,7 @@ fi
 
 %preun
 if [ $1 -eq 0 ] && command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
-    systemctl disable --now aorus-battery.service >/dev/null 2>&1 || true
+    systemctl disable --now aorus-battery.service aorus-hotkeyd.service >/dev/null 2>&1 || true
 fi
 
 %postun
@@ -67,10 +67,12 @@ fi
 %{_bindir}/aorus-rgb-ctl
 %{_bindir}/aorus-fan-toggle
 %{_bindir}/aorus-fan-setup-shortcut
+%{_bindir}/aorus-hotkeyd
 %{_datadir}/icons/hicolor/scalable/apps/aorus-fan.svg
 %{_datadir}/applications/aorus-fan.desktop
 %{_datadir}/polkit-1/actions/org.aorus.fancontrol.policy
 /usr/lib/systemd/system/aorus-battery.service
+/usr/lib/systemd/system/aorus-hotkeyd.service
 /usr/lib/systemd/system-sleep/aorus-battery.sh
 %dir %{_sysconfdir}/aorus-fan
 %config(noreplace) %{_sysconfdir}/aorus-fan/battery_limit

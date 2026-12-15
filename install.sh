@@ -64,9 +64,10 @@ if command -v update-desktop-database &>/dev/null; then
     update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
 fi
 
-echo "[*] Habilitando servicio systemd de límite de batería..."
+echo "[*] Habilitando servicios systemd (batería y teclas Fn)..."
 systemctl daemon-reload >/dev/null 2>&1 || true
 systemctl enable --now aorus-battery.service >/dev/null 2>&1 || true
+systemctl enable --now aorus-hotkeyd.service >/dev/null 2>&1 || true
 
 # Configure passwordless sudo + Super+Esc shortcut for the invoking desktop user
 TARGET_USER="${SUDO_USER:-}"
@@ -88,4 +89,4 @@ echo ""
 echo "[✓] ¡Instalación completada con éxito!"
 echo "  • App gráfica: busca 'Aorus Control Center' o ejecuta 'aorus-fan-gui'"
 echo "  • Terminal:    'aorus-fan status | gaming | quiet | normal | battery 80 | rgb wave'"
-echo "  • Atajo:       Super + Esc (o 'aorus-fan setup-shortcut' si usas otro entorno)"
+echo "  • Atajos:      Fn + Esc (ventiladores), Fn + F3/F4 (brillo), o Super + Esc"

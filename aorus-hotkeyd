@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""
+aorus-hotkeyd: User-space USB-HID hotkey daemon for Gigabyte Aorus / Aero laptops.
+Listens for vendor HID report 0x04 on Gigabyte keyboards (1044:7A3F / 7A3C / 7A39)
+without requiring DKMS kernel modules:
+  - 04 00 00 84 (Fn + Esc): Cycle fan profile via aorus-fan-toggle
+  - 04 00 00 7D (Fn + F3):  Decrease screen brightness (-5%)
+  - 04 00 00 7E (Fn + F4):  Increase screen brightness (+5%)
+"""
+
+import glob
+import os
+import selectors
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+SUPPORTED_HID_IDS = (
+    "0003:00001044:00007A3F",
+    "0003:00001044:00007A3C",
+    "0003:00001044:00007A39",
+)
+
+REPORT_FN_ESC = b"\x04\x00\x00\x84"
+REPORT_FN_F3 = b"\x04\x00\x00\x7d"
+REPORT_FN_F4 = b"\x04\x00\x00\x7e"
+
+FAN_COOLDOWN_SEC = 0.40
+BRIGHTNESS_COOLDOWN_SEC = 0.08
+RESCAN_INTERVAL_SEC = 3.0
+
+running = True
+
+
+def handle_signal(_signum, _frame):
+    global running
+    running = False
+
+
+def find_bin(name):
+    found = shutil.which(name)
+    if found:
+        return found
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    for candidate in (os.path.join(script_dir, name), f"/usr/bin/{name}", f"/usr/local/bin/{name}"):
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def find_gigabyte_hidraw_paths():
+    paths = []
+    for uevent_path in sorted(glob.glob("/sys/class/hidraw/hidraw*/device/uevent")):
+        try:
+            with open(uevent_path, "r", errors="ignore") as f:
+                content = f.read()
+            if any(hid_id in content.upper() for hid_id in SUPPORTED_HID_IDS):
+                node = os.path.basename(os.path.dirname(os.path.dirname(uevent_path)))
+                dev_path = f"/dev/{node}"
+                if os.path.exists(dev_path):
+                    paths.append(dev_path)
+        except OSError:
+            continue
+    return paths
+
+
+def adjust_brightness(delta_pct):
+    backlights = sorted(glob.glob("/sys/class/backlight/*"))
+    if not backlights:
+        return False
+
+    # Prefer intel_backlight or amdgpu_bl* if multiple exist
+    bl_dir = backlights[0]
+    for candidate in backlights:
+        name = os.path.basename(candidate)
+        if name.startswith(("intel_backlight", "amdgpu_bl")):
+            bl_dir = candidate
+            break
+
+    cur_file = os.path.join(bl_dir, "brightness")
+    max_file = os.path.join(bl_dir, "max_brightness")
+    try:
+        with open(max_file, "r") as f:
+            max_val = int(f.read().strip())
+        with open(cur_file, "r") as f:
+            cur_val = int(f.read().strip())
+
+        step = max(1, round(max_val * abs(delta_pct) / 100.0))
+        min_val = max(1, round(max_val * 0.01))
+        if delta_pct > 0:
+            new_val = min(max_val, cur_val + step)
+        else:
+            new_val = max(min_val, cur_val - step)
+
+        with open(cur_file, "w") as f:
+            f.write(f"{new_val}\n")
+        return True
+    except OSError:
+        # Fallback to brightnessctl if sysfs isn't writable directly
+        bctl = shutil.which("brightnessctl")
+        if bctl:
+            arg = f"+{abs(delta_pct)}%" if delta_pct > 0 else f"{abs(delta_pct)}%-"
+            subprocess.run([bctl, "set", arg], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True
+        return False
+
+
+def trigger_fan_toggle():
+    toggle_bin = find_bin("aorus-fan-toggle")
+    if toggle_bin:
+        subprocess.Popen(
+            [toggle_bin, "next"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+
+
+def sync_open_devices(selector, opened_by_path):
+    desired = set(find_gigabyte_hidraw_paths())
+
+    # Close disappeared paths
+    for path in list(opened_by_path.keys()):
+        if path not in desired:
+            fd = opened_by_path.pop(path)
+            try:
+                selector.unregister(fd)
+            except Exception:
+                pass
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+    # Open newly appeared paths
+    for path in sorted(desired):
+        if path not in opened_by_path:
+            try:
+                fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+                selector.register(fd, selectors.EVENT_READ, data=path)
+                opened_by_path[path] = fd
+            except OSError:
+                continue
+
+
+def main():
+    signal.signal(signal.SIGINT, handle_signal)
+    signal.signal(signal.SIGTERM, handle_signal)
+
+    selector = selectors.DefaultSelector()
+    opened_by_path = {}
+    last_fan_ts = 0.0
+    last_bright_ts = 0.0
+    last_scan_ts = 0.0
+
+    while running:
+        now = time.monotonic()
+        if now - last_scan_ts >= RESCAN_INTERVAL_SEC or not opened_by_path:
+            sync_open_devices(selector, opened_by_path)
+            last_scan_ts = now
+
+        if not opened_by_path:
+            time.sleep(1.0)
+            continue
+
+        events = selector.select(timeout=1.0)
+        now = time.monotonic()
+
+        for key, _mask in events:
+            fd = key.fileobj
+            path = key.data
+            try:
+                while True:
+                    chunk = os.read(fd, 64)
+                    if not chunk:
+                        raise OSError("EOF")
+                    # Process in 4-byte frames if multiple reports arrived together
+                    for offset in range(0, len(chunk), 4):
+                        pkt = chunk[offset:offset + 4]
+                        if len(pkt) < 4:
+                            continue
+                        if pkt == REPORT_FN_ESC:
+                            if now - last_fan_ts >= FAN_COOLDOWN_SEC:
+                                last_fan_ts = now
+                                trigger_fan_toggle()
+                        elif pkt == REPORT_FN_F3:
+                            if now - last_bright_ts >= BRIGHTNESS_COOLDOWN_SEC:
+                                last_bright_ts = now
+                                adjust_brightness(-5)
+                        elif pkt == REPORT_FN_F4:
+                            if now - last_bright_ts >= BRIGHTNESS_COOLDOWN_SEC:
+                                last_bright_ts = now
+                                adjust_brightness(5)
+            except BlockingIOError:
+                continue
+            except OSError:
+                opened_by_path.pop(path, None)
+                try:
+                    selector.unregister(fd)
+                except Exception:
+                    pass
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+
+    for fd in opened_by_path.values():
+        try:
+            selector.unregister(fd)
+        except Exception:
+            pass
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+    selector.close()
+
+
+if __name__ == "__main__":
+    main()

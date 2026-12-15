@@ -19,6 +19,7 @@
   2. **Fallback automático por WMI (`aorus_laptop` / `gigabyte-laptop-wmi`)** en `/sys/devices/platform/aorus_laptop/`, ideal para kernels sin `ec_sys` o sistemas con **Secure Boot** (como Fedora o Ubuntu).
 * **Límite de carga de batería persistente (`60%–100%`):** incluye servicio `systemd` (`aorus-battery.service`) y hook al despertar de suspensión.
 * **Controlador USB-HID de teclado RGB (`aorus-rgb-ctl`):** compatible con teclados ITE 829x (`1044:7a3f`), con efectos (`wave`, `breathing`, `neon`, `ripple`, `raindrop`, `flash`, `rotate`) y colores estáticos.
+* **Teclas `Fn` nativas sin DKMS (`aorus-hotkeyd`):** escucha directamente el teclado USB-HID (`1044:7a3f`/`7a3c`/`7a39`) para habilitar **`Fn + Esc`** (cambiar perfil de ventilador) y **`Fn + F3 / F4`** (bajar/subir brillo) en cualquier kernel y distribución, sin módulos de kernel externos.
 * **Atajo global `Super + Esc` listo en 1 clic:** alterna perfiles (`Normal → Gaming → Turbo 100% → Deep Control → Silencioso`) con notificación en pantalla. Compatible con **GNOME, KDE Plasma, XFCE, Cinnamon, Hyprland, Sway y Niri**.
 
 ---
@@ -54,9 +55,17 @@ sudo ./install.sh
 
 ---
 
-## Configurar el atajo `Super + Esc` (y nota sobre teclas `Fn`)
+## Teclas `Fn` nativas (`Fn + Esc`, `Fn + F3 / F4`) y atajo `Super + Esc`
 
-Después de instalar (especialmente si instalaste desde `.deb` o `.rpm`), puedes activar el atajo **`Super + Esc`** de dos formas:
+### Soporte automático de `Fn + Esc` y `Fn + F3 / F4` (sin DKMS)
+En laptops Gigabyte Aorus/Aero (como la **15P XD** con teclado USB-HID `1044:7a3f`), `Fn + Esc` (`04 00 00 84`), `Fn + F3` (`04 00 00 7d`) y `Fn + F4` (`04 00 00 7e`) envían reportes HID de fabricante que Linux ignora por defecto.
+
+Al instalar este proyecto se activa automáticamente el servicio **`aorus-hotkeyd.service`**, que captura esos reportes en `/dev/hidraw*` (sin necesidad de compilar drivers DKMS que se rompen al actualizar el kernel):
+* **`Fn + Esc`**: alterna el perfil de ventiladores con notificación en pantalla.
+* **`Fn + F3` / `Fn + F4`**: baja y sube el brillo de la pantalla directamente en `/sys/class/backlight/` (con fallback a `brightnessctl`).
+
+### Atajo adicional `Super + Esc`
+Si también quieres usar **`Super + Esc`**, puedes activarlo de dos formas:
 * Desde la app gráfica: haz clic en el **icono de teclado** en la esquina superior izquierda.
 * O desde la terminal (con tu usuario normal, sin `sudo`):
   ```bash
@@ -67,11 +76,6 @@ Si prefieres que el atajo no pida contraseña cada vez, ejecuta una sola vez:
 ```bash
 sudo aorus-fan setup-nopasswd "$USER"
 ```
-
-### ¿Por qué no funciona `Fn + Esc` ni `Fn + F3 / F4` (brillo) de fábrica en AORUS 15P XD?
-En varias laptops Gigabyte AORUS (como la **15P XD**), teclas especiales como **`Fn + Esc`** (cambio de ventilador) y **`Fn + F3 / F4`** (brillo) no emiten códigos estándar de teclado PS/2 hacia Linux, sino eventos **ACPI/WMI** propietarios (`ABBC0F72-8EA1-11D1-00A0-C90629100000`) que el driver actual de comunidad todavía no mapea a eventos de teclado.
-
-Por eso este proyecto usa **`Super + Esc`** a nivel del entorno de escritorio (funciona al instante en Wayland y X11 sin parches de kernel). Para el brillo de pantalla en entornos como Niri/Hyprland/Sway puedes usar `brightnessctl set 5%-` / `brightnessctl set +5%` en teclas libres (como `Super + F3/F4`), o en GNOME/KDE usar sus controles nativos de brillo.
 
 ---
 

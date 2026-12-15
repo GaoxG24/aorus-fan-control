@@ -1,6 +1,6 @@
 # Maintainer: GaoxG24 <195970767+GaoxG24@users.noreply.github.com>
 pkgname=aorus-fan-control
-pkgver=2.2.0
+pkgver=2.3.0
 pkgrel=1
 pkgdesc="Aorus Control Center (fans, battery charge limiter, RGB keyboard) for Gigabyte Aorus laptops"
 arch=('x86_64')

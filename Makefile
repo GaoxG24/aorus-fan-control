@@ -28,6 +28,7 @@ install: build
 	install -m 0755 aorus-rgb-ctl $(DESTDIR)$(BINDIR)/aorus-rgb-ctl
 	install -m 0755 aorus-fan-toggle $(DESTDIR)$(BINDIR)/aorus-fan-toggle
 	install -m 0755 aorus-fan-setup-shortcut $(DESTDIR)$(BINDIR)/aorus-fan-setup-shortcut
+	install -m 0755 aorus-hotkeyd $(DESTDIR)$(BINDIR)/aorus-hotkeyd
 
 	install -d $(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps
 	install -m 0644 aorus-fan.svg $(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/aorus-fan.svg
@@ -40,6 +41,7 @@ install: build
 
 	install -d $(DESTDIR)$(SYSTEMD_UNITDIR)
 	install -m 0644 aorus-battery.service $(DESTDIR)$(SYSTEMD_UNITDIR)/aorus-battery.service
+	install -m 0644 aorus-hotkeyd.service $(DESTDIR)$(SYSTEMD_UNITDIR)/aorus-hotkeyd.service
 
 	install -d $(DESTDIR)$(SYSTEMD_SLEEPDIR)
 	install -m 0755 packaging/common/aorus-battery-sleep.sh $(DESTDIR)$(SYSTEMD_SLEEPDIR)/aorus-battery.sh
@@ -58,10 +60,12 @@ uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/aorus-rgb-ctl
 	rm -f $(DESTDIR)$(BINDIR)/aorus-fan-toggle
 	rm -f $(DESTDIR)$(BINDIR)/aorus-fan-setup-shortcut
+	rm -f $(DESTDIR)$(BINDIR)/aorus-hotkeyd
 	rm -f $(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/aorus-fan.svg
 	rm -f $(DESTDIR)$(DATADIR)/applications/aorus-fan.desktop
 	rm -f $(DESTDIR)$(DATADIR)/polkit-1/actions/org.aorus.fancontrol.policy
 	rm -f $(DESTDIR)$(SYSTEMD_UNITDIR)/aorus-battery.service
+	rm -f $(DESTDIR)$(SYSTEMD_UNITDIR)/aorus-hotkeyd.service
 	rm -f $(DESTDIR)$(SYSTEMD_SLEEPDIR)/aorus-battery.sh
 
 clean:

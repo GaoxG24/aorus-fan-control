@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # aorus-fan-toggle: Cycles or sets Aorus fan profiles with desktop notification.
-# Designed for global keyboard shortcuts (e.g. Super+Esc) across any Linux DE.
+# Works both from user shortcuts (Super+Esc) and root daemon (aorus-hotkeyd).
 # ==============================================================================
 set -e
 
@@ -28,13 +28,61 @@ fi
 
 run_priv() {
     if [[ $EUID -eq 0 ]]; then
-        "$AORUS_FAN" "$@"
+        "$AORUS_FAN" "$@" >/dev/null 2>&1
     elif command -v sudo &>/dev/null && sudo -n "$AORUS_FAN" "$@" >/dev/null 2>&1; then
         return 0
     elif command -v pkexec &>/dev/null; then
         pkexec "$AORUS_FAN" "$@" >/dev/null 2>&1
     else
         sudo "$AORUS_FAN" "$@" >/dev/null 2>&1
+    fi
+}
+
+send_desktop_notification() {
+    local msg="$1"
+    command -v notify-send &>/dev/null || return 0
+
+    if [[ $EUID -ne 0 ]]; then
+        notify-send -u normal -t 2200 \
+            -h string:x-canonical-private-synchronous:aorus-fan \
+            -i "aorus-fan" "Aorus Control Center" "$msg" || true
+        return 0
+    fi
+
+    # When invoked by root daemon (e.g. aorus-hotkeyd), forward to active user D-Bus session
+    local target_uid="" target_user=""
+    if command -v loginctl &>/dev/null; then
+        while read -r sid uid user seat _rest; do
+            if [[ -n "$uid" && "$uid" -ge 1000 && -S "/run/user/${uid}/bus" ]]; then
+                local active
+                active="$(loginctl show-session "$sid" -p Active --value 2>/dev/null || echo "")"
+                if [[ "$active" == "yes" ]]; then
+                    target_uid="$uid"
+                    target_user="$user"
+                    break
+                fi
+                [[ -z "$target_uid" ]] && target_uid="$uid" && target_user="$user"
+            fi
+        done < <(loginctl list-sessions --no-legend 2>/dev/null || true)
+    fi
+
+    if [[ -z "$target_uid" ]]; then
+        for bus in /run/user/*/bus; do
+            [[ -S "$bus" ]] || continue
+            local uid
+            uid="$(basename "$(dirname "$bus")")"
+            if [[ "$uid" =~ ^[0-9]+$ && "$uid" -ge 1000 ]]; then
+                target_uid="$uid"
+                target_user="$(id -nu "$uid" 2>/dev/null || true)"
+                break
+            fi
+        done
+    fi
+
+    if [[ -n "$target_user" && -S "/run/user/${target_uid}/bus" ]]; then
+        AORUS_NOTIFY_MSG="$msg" su -s /bin/sh "$target_user" -c \
+            "DBUS_SESSION_BUS_ADDRESS='unix:path=/run/user/${target_uid}/bus' notify-send -u normal -t 2200 -h string:x-canonical-private-synchronous:aorus-fan -i 'aorus-fan' 'Aorus Control Center' \"\$AORUS_NOTIFY_MSG\"" \
+            >/dev/null 2>&1 || true
     fi
 }
 
@@ -100,10 +148,5 @@ esac
 printf '%s\n' "$STATE" > "$STATE_FILE" 2>/dev/null || true
 chmod 666 "$STATE_FILE" 2>/dev/null || true
 
-if command -v notify-send &>/dev/null; then
-    notify-send -u normal -t 2200 \
-        -h string:x-canonical-private-synchronous:aorus-fan \
-        -i "aorus-fan" "Aorus Control Center" "$MSG" || true
-fi
-
+send_desktop_notification "$MSG"
 echo "$MSG"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="${1:-2.2.0}"
+VERSION="${1:-2.3.0}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ARCH="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
 PKG_NAME="aorus-fan-control"
@@ -41,8 +41,8 @@ set -e
 if [ "$1" = "configure" ]; then
     if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
         systemctl daemon-reload >/dev/null 2>&1 || true
-        systemctl enable aorus-battery.service >/dev/null 2>&1 || true
-        systemctl start aorus-battery.service >/dev/null 2>&1 || true
+        systemctl enable aorus-battery.service aorus-hotkeyd.service >/dev/null 2>&1 || true
+        systemctl start aorus-battery.service aorus-hotkeyd.service >/dev/null 2>&1 || true
     fi
     if command -v gtk-update-icon-cache >/dev/null 2>&1; then
         gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
@@ -59,7 +59,7 @@ cat > "$STAGE_DIR/DEBIAN/prerm" << 'EOF'
 set -e
 if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
     if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
-        systemctl disable --now aorus-battery.service >/dev/null 2>&1 || true
+        systemctl disable --now aorus-battery.service aorus-hotkeyd.service >/dev/null 2>&1 || true
     fi
 fi
 exit 0

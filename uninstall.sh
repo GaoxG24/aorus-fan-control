@@ -8,9 +8,11 @@ fi
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-echo "[*] Deteniendo y deshabilitando servicio de batería..."
+echo "[*] Deteniendo y deshabilitando servicios systemd..."
 systemctl disable --now aorus-battery.service 2>/dev/null || true
+systemctl disable --now aorus-hotkeyd.service 2>/dev/null || true
 rm -f /etc/systemd/system/aorus-battery.service
+rm -f /etc/systemd/system/aorus-hotkeyd.service
 rm -f /etc/systemd/system-sleep/aorus-battery.sh
 systemctl daemon-reload 2>/dev/null || true
 
