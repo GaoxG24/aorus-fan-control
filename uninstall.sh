@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
+set -euo pipefail
+
 if [[ $EUID -ne 0 ]]; then
     echo "Ejecuta con sudo: sudo ./uninstall.sh"
     exit 1
 fi
+
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 echo "[*] Deteniendo y deshabilitando servicio de batería..."
 systemctl disable --now aorus-battery.service 2>/dev/null || true
@@ -10,11 +14,15 @@ rm -f /etc/systemd/system/aorus-battery.service
 rm -f /etc/systemd/system-sleep/aorus-battery.sh
 systemctl daemon-reload 2>/dev/null || true
 
-rm -f /usr/local/bin/p37ec-aorus15g
-rm -f /usr/local/bin/set-fan-mode
-rm -f /usr/local/bin/aorus-fan
-rm -f /usr/local/bin/aorus-fan-gui
-rm -f /usr/local/bin/aorus-rgb-ctl
-rm -f /usr/share/applications/aorus-fan.desktop
-rm -f /usr/share/icons/hicolor/scalable/apps/aorus-fan.svg
+make -C "$DIR" uninstall PREFIX=/usr/local || true
+make -C "$DIR" uninstall PREFIX=/usr || true
+rm -f /etc/sudoers.d/aorus-fan
+
+if command -v gtk-update-icon-cache &>/dev/null; then
+    gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
+fi
+if command -v update-desktop-database &>/dev/null; then
+    update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+fi
+
 echo "[✓] Desinstalado completamente."

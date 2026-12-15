@@ -1,0 +1,12 @@
+[[plugin]]
+id = "custom/aorus-fan"
+name = "Aorus Fan Control"
+version = "1.0.0"
+updated_at = 1792102500
+added_at = 1792102500
+author = "custom"
+license = "MIT"
+icon = "car-fan"
+description = "Controlador de ventiladores para Aorus 15P XD"
+plugin_api = 26
+tags = ["hardware", "bar", "system"]

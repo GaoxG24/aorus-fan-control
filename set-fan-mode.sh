@@ -1,8 +1,22 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -e
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+if command -v p37ec-aorus15g &>/dev/null; then
+    EC_BIN="p37ec-aorus15g"
+elif [[ -x "$SCRIPT_DIR/p37ec-aorus15g" ]]; then
+    EC_BIN="$SCRIPT_DIR/p37ec-aorus15g"
+elif [[ -x "/usr/bin/p37ec-aorus15g" ]]; then
+    EC_BIN="/usr/bin/p37ec-aorus15g"
+elif [[ -x "/usr/local/bin/p37ec-aorus15g" ]]; then
+    EC_BIN="/usr/local/bin/p37ec-aorus15g"
+else
+    EC_BIN=""
+fi
 
 display_usage() {
-# Prints Usage for set-fan-mode
-  echo "Usage: $(basename $0) [fan-mode] [fan-speed]"
+  echo "Usage: $(basename "$0") [fan-mode] [fan-speed]"
   echo ""
   echo "Without arguments: display current fan mode"
   echo ""
@@ -13,17 +27,16 @@ display_usage() {
   echo "Fan modes: normal | quiet | gaming | deepcontrol | fix | automax"
   echo ""
   echo "Examples:"
-  echo "  $(basename $0)            # display current fan mode"
-  echo "  $(basename $0) normal     # set fan mode to \"normal\""
-  echo "  $(basename $0) fix 50     # set fan mode to \"fix\" with fan speed 50%"
+  echo "  $(basename "$0")            # display current fan mode"
+  echo "  $(basename "$0") normal     # set fan mode to \"normal\""
+  echo "  $(basename "$0") fix 50     # set fan mode to \"fix\" with fan speed 50%"
   echo ""
   echo "See: https://github.com/rcassani/p37-ec-aorus15g"
-  }
+}
 
 exists_in_list() {
-# Function for determine if a word is in a space-separated list
-  list=$1
-  word=$2
+  local list="$1"
+  local word="$2"
   if [[ "$list" =~ (" "|^)$word(" "|$) ]]; then
     echo 1
   else
@@ -32,102 +45,89 @@ exists_in_list() {
 }
 
 validate_fan_speed() {
-  speed=$1
-  if [[ "$speed" -lt 30 || "$speed" -gt 100 ]]; then
+  local speed="$1"
+  if ! [[ "$speed" =~ ^[0-9]+$ ]] || [[ "$speed" -lt 30 || "$speed" -gt 100 ]]; then
     echo "0x00"
   else
-    speed_dec=$(($speed * 229 / 100))
-    echo $(printf '0x%X' $speed_dec)
+    local speed_dec=$((speed * 229 / 100))
+    printf '0x%X\n' "$speed_dec"
   fi
 }
 
-# If --help or --h, display usage
-if [[ ( $@ == "--help") ||  $@ == "-h" ]]
-  then
-    display_usage
-    exit 0
+if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
+  display_usage
+  exit 0
 fi
 
-# Check that mode is in the list
 listModes="normal quiet gaming deepcontrol fix automax"
-isValidMode="$(exists_in_list "$listModes" $1)"
-if [[ -n "$1" && $isValidMode -eq 0 ]]; then
+isValidMode="$(exists_in_list "$listModes" "${1:-}")"
+if [[ -n "${1:-}" && "$isValidMode" -eq 0 ]]; then
   echo "Fan mode \"$1\" is not supported"
   exit 1
 fi
 
-# Check that it has fan-speed if needed
-if [[ "$1" == "fix" || "$1" == "automax" ]]; then
+extra=""
+if [[ "${1:-}" == "fix" || "${1:-}" == "automax" ]]; then
   if [[ "$#" -ne 2 ]]; then
     echo "Fan speed % is needed for \"$1\" mode"
-      exit 1
-  else
-    fan_speed_hex="$(validate_fan_speed $2)"
-    if [[ "$fan_speed_hex" == "0x00" ]]; then
-      echo "Fan speed needs to be > 30% and < 100%"
-      exit 1
-    fi
-    extra=", fan speed: $2%"
+    exit 1
   fi
+  fan_speed_hex="$(validate_fan_speed "$2")"
+  if [[ "$fan_speed_hex" == "0x00" ]]; then
+    echo "Fan speed needs to be >= 30% and <= 100%"
+    exit 1
+  fi
+  extra=", fan speed: $2%"
 fi
 
-# For all other cases
-if [[ -n "$1" ]]; then
+# Delegate writes to aorus-fan if EC binary isn't usable directly
+if [[ -z "$EC_BIN" ]] || ! modprobe ec_sys write_support=1 >/dev/null 2>&1 || [[ ! -w /sys/kernel/debug/ec/ec0/io ]]; then
+  if command -v aorus-fan &>/dev/null; then
+    if [[ -n "${1:-}" ]]; then
+      exec aorus-fan "$@"
+    else
+      exec aorus-fan status
+    fi
+  fi
+  echo "ERROR: p37ec-aorus15g / ec_sys unavailable." >&2
+  exit 1
+fi
+
+if [[ -n "${1:-}" ]]; then
   fan_mode="$1"
-  # Set all fan mode bits to zero (normal mode)
-  p37ec-aorus15g 0x08.6 0
-  p37ec-aorus15g 0x06.4 0
-  p37ec-aorus15g 0x0D.0 0
-  p37ec-aorus15g 0x0D.7 0
-  p37ec-aorus15g 0x0C.4 0
-  # Set additional bits for the different fan modes
-  case $1 in
-    normal)
-      # nothing
-      ;;
-    quiet)
-      p37ec-aorus15g 0x08.6 1
-      ;;
-    gaming)
-      p37ec-aorus15g 0x0C.4 1
-      ;;
-    deepcontrol)
-      p37ec-aorus15g 0x0D.7 1
-      ;;
+  "$EC_BIN" 0x08.6 0
+  "$EC_BIN" 0x06.4 0
+  "$EC_BIN" 0x0D.0 0
+  "$EC_BIN" 0x0D.7 0
+  "$EC_BIN" 0x0C.4 0
+  case "$1" in
+    normal)      ;;
+    quiet)       "$EC_BIN" 0x08.6 1 ;;
+    gaming)      "$EC_BIN" 0x0C.4 1 ;;
+    deepcontrol) "$EC_BIN" 0x0D.7 1 ;;
     fix)
-      p37ec-aorus15g 0xB0 "$fan_speed_hex"
-      p37ec-aorus15g 0xB1 "$fan_speed_hex"
-      p37ec-aorus15g 0x06.4 1
+      "$EC_BIN" 0xB0 "$fan_speed_hex"
+      "$EC_BIN" 0xB1 "$fan_speed_hex"
+      "$EC_BIN" 0x06.4 1
       ;;
     automax)
-      p37ec-aorus15g 0xB0 $fan_speed_hex
-      p37ec-aorus15g 0xB1 $fan_speed_hex
-      p37ec-aorus15g 0x0D.0 1
+      "$EC_BIN" 0xB0 "$fan_speed_hex"
+      "$EC_BIN" 0xB1 "$fan_speed_hex"
+      "$EC_BIN" 0x0D.0 1
       ;;
   esac
   echo "Fan mode set to: \"$fan_mode\"$extra"
 else
-  # Get fan mode
   fan_mode="normal"
-  if [[ $(p37ec-aorus15g "0x08.6") -eq 1 ]]; then
-    fan_mode="quiet"
-  fi
-  if [[ $(p37ec-aorus15g "0x0C.4") -eq 1 ]]; then
-    fan_mode="gaming"
-  fi
-  if [[ $(p37ec-aorus15g "0x0D.7") -eq 1 ]]; then
-    fan_mode="deepcontrol"
-  fi
-  if [[ $(p37ec-aorus15g "0x06.4") -eq 1 ]]; then
-    fan_mode="fix"
-  fi
-  if [[ $(p37ec-aorus15g "0x0D.0") -eq 1 ]]; then
-    fan_mode="automax"
-  fi
-  # Get fan speed if needed
+  [[ $("$EC_BIN" "0x08.6") -eq 1 ]] && fan_mode="quiet"
+  [[ $("$EC_BIN" "0x0C.4") -eq 1 ]] && fan_mode="gaming"
+  [[ $("$EC_BIN" "0x0D.7") -eq 1 ]] && fan_mode="deepcontrol"
+  [[ $("$EC_BIN" "0x06.4") -eq 1 ]] && fan_mode="fix"
+  [[ $("$EC_BIN" "0x0D.0") -eq 1 ]] && fan_mode="automax"
+
   if [[ "$fan_mode" == "fix" || "$fan_mode" == "automax" ]]; then
-    fan_speed_hex=$(p37ec-aorus15g "0xB0")
-    fan_speed=$(( (fan_speed_hex * 100 + 114) / 229 )) # round(fan_speed_hex/2.29)
+    fan_speed_hex=$("$EC_BIN" "0xB0")
+    fan_speed=$(( (fan_speed_hex * 100 + 114) / 229 ))
     extra=", fan speed: $fan_speed%"
   fi
   echo "Fan current mode: \"$fan_mode\"$extra"

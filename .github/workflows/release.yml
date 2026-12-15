@@ -1,0 +1,101 @@
+name: Build Cross-Distro Packages (.deb, .rpm, .pkg.tar.zst)
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-deb:
+    name: Build Debian/Ubuntu (.deb)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc make dpkg-dev
+      - name: Build .deb package
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [[ ! "$VERSION" =~ ^[0-9] ]]; then VERSION="2.2.0"; fi
+          chmod +x packaging/deb/build-deb.sh
+          ./packaging/deb/build-deb.sh "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-deb
+          path: dist/*.deb
+
+  build-rpm:
+    name: Build Fedora/RHEL (.rpm)
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install rpmbuild tools
+        run: |
+          dnf install -y gcc make rpm-build tar gzip
+      - name: Build .rpm package
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [[ ! "$VERSION" =~ ^[0-9] ]]; then VERSION="2.2.0"; fi
+          mkdir -p ~/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS} dist
+          sed "s/^Version:.*/Version:        $VERSION/" packaging/rpm/aorus-fan-control.spec > ~/rpmbuild/SPECS/aorus-fan-control.spec
+          tar --exclude='.git' --exclude='dist' --transform="s,^\.,aorus-fan-control-$VERSION," -czf ~/rpmbuild/SOURCES/aorus-fan-control-$VERSION.tar.gz .
+          rpmbuild -bb ~/rpmbuild/SPECS/aorus-fan-control.spec
+          cp ~/rpmbuild/RPMS/*/*.rpm dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-rpm
+          path: dist/*.rpm
+
+  build-arch:
+    name: Build Arch/CachyOS (.pkg.tar.zst)
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          pacman -Syu --noconfirm base-devel git sudo
+      - name: Build Arch package
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [[ ! "$VERSION" =~ ^[0-9] ]]; then VERSION="2.2.0"; fi
+          useradd -m builder
+          mkdir -p /tmp/archbuild dist
+          tar --exclude='.git' --exclude='dist' --transform="s,^\.,aorus-fan-control-$VERSION," -czf /tmp/archbuild/aorus-fan-control-$VERSION.tar.gz .
+          sed "s/^pkgver=.*/pkgver=$VERSION/" packaging/arch/PKGBUILD > /tmp/archbuild/PKGBUILD
+          chown -R builder:builder /tmp/archbuild
+          su - builder -c "cd /tmp/archbuild && makepkg -f --nodeps"
+          cp /tmp/archbuild/*.pkg.tar.zst dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-arch
+          path: dist/*.pkg.tar.zst
+
+  release:
+    name: Create GitHub Release
+    needs: [build-deb, build-rpm, build-arch]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/package-deb/*.deb
+            artifacts/package-rpm/*.rpm
+            artifacts/package-arch/*.pkg.tar.zst
+          generate_release_notes: true

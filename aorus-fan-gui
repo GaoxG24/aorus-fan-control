@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """
 Aorus Control Center - Native GTK4 / Libadwaita GUI
-Fan speed curves, battery charge limiter, and RGB Keyboard lighting for Gigabyte Aorus 15P XD.
+Fan speed curves, battery charge limiter, and RGB Keyboard lighting for Gigabyte Aorus / Aero laptops.
 """
 
-import sys
+import glob
 import os
 import re
+import shutil
 import subprocess
+import sys
 import threading
 import gi
 
@@ -15,13 +17,48 @@ gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk
 
-APP_ID = "org.cachyos.aoruscontrolcenter"
+APP_ID = "io.github.gaoxg24.aoruscontrolcenter"
+
+
+def find_bin(name):
+    found = shutil.which(name)
+    if found:
+        return found
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    for candidate in [
+        os.path.join(script_dir, name),
+        f"/usr/bin/{name}",
+        f"/usr/local/bin/{name}",
+    ]:
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return name
+
+
+def get_laptop_model():
+    try:
+        with open("/sys/class/dmi/id/product_name", "r") as f:
+            model = f.read().strip()
+            if model:
+                return f"Gigabyte {model}" if "gigabyte" not in model.lower() and "aorus" not in model.lower() else model
+    except Exception:
+        pass
+    return "Gigabyte Aorus / Aero Series"
+
 
 def get_battery_sysfs_dir():
     for path in ["/sys/devices/platform/aorus_laptop", "/sys/devices/platform/gigabyte_laptop"]:
         if os.path.exists(path):
             return path
     return None
+
+
+def get_power_supply_battery():
+    for bat in sorted(glob.glob("/sys/class/power_supply/BAT*")):
+        if os.path.exists(os.path.join(bat, "capacity")):
+            return bat
+    return None
+
 
 def get_saved_battery_limit():
     if os.path.exists("/etc/aorus-fan/battery_limit"):
@@ -34,33 +71,55 @@ def get_saved_battery_limit():
             pass
     return 80
 
+
+def build_privileged_cmd(args):
+    aorus_fan = find_bin("aorus-fan")
+    full_cmd = [aorus_fan] + list(args)
+    if os.geteuid() == 0:
+        return full_cmd
+    if shutil.which("sudo"):
+        # Use passwordless sudo if configured; otherwise fall back to graphical pkexec
+        test = subprocess.run(["sudo", "-n", "true"], capture_output=True)
+        if test.returncode == 0:
+            return ["sudo", "-n"] + full_cmd
+    if shutil.which("pkexec"):
+        return ["pkexec"] + full_cmd
+    return ["sudo"] + full_cmd
+
+
 class AorusFanApp(Adw.Application):
     def __init__(self):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE)
         self.window = None
 
     def do_activate(self):
+        Gtk.Window.set_default_icon_name("aorus-fan")
         if not self.window:
             self.window = AorusFanWindow(application=self)
         self.window.present()
+
 
 class AorusFanWindow(Adw.ApplicationWindow):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
         self.set_title("Aorus Control Center")
-        self.set_default_size(540, 840)
+        self.set_icon_name("aorus-fan")
+        self.set_default_size(540, 860)
 
-        # Main Box
         main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.set_content(main_box)
 
         # Header Bar
         header = Adw.HeaderBar()
-        title_widget = Adw.WindowTitle(title="Aorus Control Center", subtitle="Gigabyte Aorus 15P XD")
+        title_widget = Adw.WindowTitle(title="Aorus Control Center", subtitle=get_laptop_model())
         header.set_title_widget(title_widget)
 
-        # Refresh Button in Header
+        shortcut_btn = Gtk.Button(icon_name="input-keyboard-symbolic")
+        shortcut_btn.set_tooltip_text("Configurar atajo global Super+Esc")
+        shortcut_btn.connect("clicked", lambda _: self.configure_shortcut_async())
+        header.pack_start(shortcut_btn)
+
         refresh_btn = Gtk.Button(icon_name="view-refresh-symbolic")
         refresh_btn.set_tooltip_text("Actualizar valores ahora")
         refresh_btn.connect("clicked", lambda _: self.update_sensors_async())
@@ -68,7 +127,7 @@ class AorusFanWindow(Adw.ApplicationWindow):
 
         main_box.append(header)
 
-        # Toast Overlay for Notifications
+        # Toast Overlay
         self.toast_overlay = Adw.ToastOverlay()
         main_box.append(self.toast_overlay)
 
@@ -87,7 +146,6 @@ class AorusFanWindow(Adw.ApplicationWindow):
         mon_group = Adw.PreferencesGroup(title="Monitoreo de Hardware y Temperaturas")
         page.add(mon_group)
 
-        # Temps Row
         self.temp_row = Adw.ActionRow(title="Temperaturas", subtitle="CPU / GPU")
         self.temp_row.set_icon_name("sensors-temperature-symbolic")
         self.temp_badge = Gtk.Label(label="CPU: --°C | GPU: --°C")
@@ -96,7 +154,6 @@ class AorusFanWindow(Adw.ApplicationWindow):
         self.temp_row.add_suffix(self.temp_badge)
         mon_group.add(self.temp_row)
 
-        # Fan 0 Row
         self.fan0_row = Adw.ActionRow(title="Ventilador CPU (Fan 0)", subtitle="-- RPM (--%)")
         self.fan0_row.set_icon_name("weather-windy-symbolic")
         self.fan0_level = Gtk.LevelBar()
@@ -107,7 +164,6 @@ class AorusFanWindow(Adw.ApplicationWindow):
         self.fan0_row.add_suffix(self.fan0_level)
         mon_group.add(self.fan0_row)
 
-        # Fan 1 Row
         self.fan1_row = Adw.ActionRow(title="Ventilador GPU (Fan 1)", subtitle="-- RPM (--%)")
         self.fan1_row.set_icon_name("weather-windy-symbolic")
         self.fan1_level = Gtk.LevelBar()
@@ -118,7 +174,6 @@ class AorusFanWindow(Adw.ApplicationWindow):
         self.fan1_row.add_suffix(self.fan1_level)
         mon_group.add(self.fan1_row)
 
-        # Current Fan Mode Row
         self.mode_row = Adw.ActionRow(title="Modo de Ventiladores Activo", subtitle="Detectando...")
         self.mode_row.set_icon_name("emblem-ok-symbolic")
         self.mode_label = Gtk.Label(label="--")
@@ -129,7 +184,10 @@ class AorusFanWindow(Adw.ApplicationWindow):
         # -------------------------------------------------------------
         # 2. Fan Profiles Group
         # -------------------------------------------------------------
-        prof_group = Adw.PreferencesGroup(title="Perfiles de Ventiladores")
+        prof_group = Adw.PreferencesGroup(
+            title="Perfiles de Ventiladores",
+            description="Atajo rápido disponible con Super + Esc (usa el icono del teclado arriba para activarlo)"
+        )
         page.add(prof_group)
 
         prof_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -167,7 +225,6 @@ class AorusFanWindow(Adw.ApplicationWindow):
         manual_group = Adw.PreferencesGroup(title="Velocidad Manual de Ventiladores")
         page.add(manual_group)
 
-        # Slider Row
         slider_row = Adw.ActionRow(title="Porcentaje de Velocidad")
         self.fan_slider = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 30, 100, 5)
         self.fan_slider.set_value(60)
@@ -191,12 +248,18 @@ class AorusFanWindow(Adw.ApplicationWindow):
 
         btn_fix = Gtk.Button(label="🔒 Fijar Velocidad")
         btn_fix.add_css_class("pill")
-        btn_fix.connect("clicked", lambda _: self.set_profile(f"fix {int(self.fan_slider.get_value())}", f"Fijo al {int(self.fan_slider.get_value())}%"))
+        btn_fix.connect("clicked", lambda _: self.set_profile(
+            f"fix {int(self.fan_slider.get_value())}",
+            f"Fijo al {int(self.fan_slider.get_value())}%"
+        ))
         manual_btns.append(btn_fix)
 
         btn_automax = Gtk.Button(label="📈 Auto con Tope (AutoMax)")
         btn_automax.add_css_class("pill")
-        btn_automax.connect("clicked", lambda _: self.set_profile(f"automax {int(self.fan_slider.get_value())}", f"AutoMax al {int(self.fan_slider.get_value())}%"))
+        btn_automax.connect("clicked", lambda _: self.set_profile(
+            f"automax {int(self.fan_slider.get_value())}",
+            f"AutoMax al {int(self.fan_slider.get_value())}%"
+        ))
         manual_btns.append(btn_automax)
 
         manual_group.add(manual_btns)
@@ -207,7 +270,6 @@ class AorusFanWindow(Adw.ApplicationWindow):
         bat_group = Adw.PreferencesGroup(title="Cuidado y Límite de Carga de Batería")
         page.add(bat_group)
 
-        # Battery Status Row
         self.bat_row = Adw.ActionRow(title="Estado de la Batería", subtitle="Cargando...")
         self.bat_row.set_icon_name("battery-symbolic")
         self.bat_badge = Gtk.Label(label="--%")
@@ -216,7 +278,6 @@ class AorusFanWindow(Adw.ApplicationWindow):
         self.bat_row.add_suffix(self.bat_badge)
         bat_group.add(self.bat_row)
 
-        # Quick Battery Limit Buttons
         bat_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         bat_btns.set_homogeneous(True)
         bat_btns.set_margin_top(8)
@@ -241,7 +302,6 @@ class AorusFanWindow(Adw.ApplicationWindow):
 
         bat_group.add(bat_btns)
 
-        # Battery Slider Row
         bat_slider_row = Adw.ActionRow(title="Límite Personalizado")
         self.bat_slider = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 60, 100, 1)
         self.bat_slider.set_value(get_saved_battery_limit())
@@ -261,7 +321,10 @@ class AorusFanWindow(Adw.ApplicationWindow):
         btn_apply_bat.set_margin_end(12)
         btn_apply_bat.set_margin_top(4)
         btn_apply_bat.set_margin_bottom(12)
-        btn_apply_bat.connect("clicked", lambda _: self.set_battery_limit(int(self.bat_slider.get_value()), f"Límite al {int(self.bat_slider.get_value())}%"))
+        btn_apply_bat.connect("clicked", lambda _: self.set_battery_limit(
+            int(self.bat_slider.get_value()),
+            f"Límite al {int(self.bat_slider.get_value())}%"
+        ))
         bat_group.add(btn_apply_bat)
 
         # -------------------------------------------------------------
@@ -270,7 +333,6 @@ class AorusFanWindow(Adw.ApplicationWindow):
         rgb_group = Adw.PreferencesGroup(title="Iluminación y Efectos de Teclado RGB (Aorus Fusion)")
         page.add(rgb_group)
 
-        # Quick Static Colors Row
         color_row = Adw.ActionRow(title="Colores Estáticos")
         color_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
 
@@ -289,13 +351,14 @@ class AorusFanWindow(Adw.ApplicationWindow):
             b = Gtk.Button(label=emoji)
             b.set_tooltip_text(f"Color {col_name}")
             b.add_css_class("flat")
-            b.connect("clicked", lambda _, c=col_code, n=col_name: self.set_rgb_effect(c, int(self.rgb_slider.get_value()), f"Color {n}"))
+            b.connect("clicked", lambda _, c=col_code, n=col_name: self.set_rgb_effect(
+                c, int(self.rgb_slider.get_value()), f"Color {n}"
+            ))
             color_box.append(b)
 
         color_row.add_suffix(color_box)
         rgb_group.add(color_row)
 
-        # Brightness Slider Row
         rgb_slider_row = Adw.ActionRow(title="Brillo del Teclado")
         self.rgb_slider = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 10)
         self.rgb_slider.set_value(100)
@@ -311,7 +374,6 @@ class AorusFanWindow(Adw.ApplicationWindow):
         rgb_slider_row.add_suffix(self.rgb_slider)
         rgb_group.add(rgb_slider_row)
 
-        # Dynamic Effects Grid Row 1
         effects_box1 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         effects_box1.set_homogeneous(True)
         effects_box1.set_margin_start(12)
@@ -340,7 +402,6 @@ class AorusFanWindow(Adw.ApplicationWindow):
 
         rgb_group.add(effects_box1)
 
-        # Dynamic Effects Grid Row 2
         effects_box2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         effects_box2.set_homogeneous(True)
         effects_box2.set_margin_start(12)
@@ -370,10 +431,8 @@ class AorusFanWindow(Adw.ApplicationWindow):
 
         rgb_group.add(effects_box2)
 
-        # Apply CSS style for pills and accent
         self.setup_css()
 
-        # Start periodic background timer (every 3 seconds)
         GLib.timeout_add_seconds(3, self.periodic_update)
         self.update_sensors_async()
 
@@ -398,18 +457,32 @@ class AorusFanWindow(Adw.ApplicationWindow):
 
     def show_toast(self, message):
         toast = Adw.Toast.new(message)
-        toast.set_timeout(2)
+        toast.set_timeout(3)
         self.toast_overlay.add_toast(toast)
+
+    def configure_shortcut_async(self):
+        def worker():
+            shortcut_bin = find_bin("aorus-fan-setup-shortcut")
+            try:
+                res = subprocess.run([shortcut_bin], capture_output=True, text=True, timeout=10)
+                msg = (res.stdout or res.stderr).strip().splitlines()[0] if (res.stdout or res.stderr).strip() else "Atajo configurado"
+                GLib.idle_add(self.show_toast, msg)
+            except Exception as e:
+                GLib.idle_add(self.show_toast, f"✗ Error configurando atajo: {e}")
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def set_profile(self, profile_arg, display_title):
         def worker():
-            cmd = ["sudo", "/usr/local/bin/aorus-fan"] + profile_arg.split()
+            cmd = build_privileged_cmd(profile_arg.split())
             try:
-                res = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
                 if res.returncode == 0:
                     try:
                         with open("/tmp/.aorus_fan_mode_state", "w") as sf:
-                            sf.write(profile_arg.split()[0].lower())
+                            parts = profile_arg.split()
+                            mode_val = "turbo" if parts == ["fix", "100"] else parts[0].lower()
+                            sf.write(mode_val)
                     except Exception:
                         pass
                     GLib.idle_add(self.show_toast, f"✓ {display_title} aplicado")
@@ -423,9 +496,9 @@ class AorusFanWindow(Adw.ApplicationWindow):
 
     def set_battery_limit(self, limit_pct, display_title):
         def worker():
-            cmd = ["sudo", "/usr/local/bin/aorus-fan", "battery", str(limit_pct)]
+            cmd = build_privileged_cmd(["battery", str(limit_pct)])
             try:
-                res = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
                 if res.returncode == 0:
                     GLib.idle_add(self.show_toast, f"✓ {display_title} activado")
                     GLib.idle_add(self.update_sensors_async)
@@ -443,9 +516,9 @@ class AorusFanWindow(Adw.ApplicationWindow):
                 b_val = 100
                 GLib.idle_add(self.rgb_slider.set_value, 100)
             title = display_title or mode_or_color.upper()
-            cmd = ["sudo", "/usr/local/bin/aorus-fan", "rgb", str(mode_or_color), str(b_val)]
+            cmd = build_privileged_cmd(["rgb", str(mode_or_color), str(b_val)])
             try:
-                res = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
                 if res.returncode == 0:
                     GLib.idle_add(self.show_toast, f"✓ Teclado RGB: {title}")
                 else:
@@ -462,43 +535,49 @@ class AorusFanWindow(Adw.ApplicationWindow):
 
     def update_sensors_async(self):
         def worker():
-            # 1. Fetch Temperatures
             cpu_t = "N/A"
             gpu_t = "N/A"
             try:
-                out = subprocess.check_output(["sensors", "coretemp-isa-0000"], text=True, stderr=subprocess.DEVNULL)
-                m = re.search(r'Package id 0:\s+\+?([0-9\.]+°C)', out)
+                out = subprocess.check_output(["sensors"], text=True, stderr=subprocess.DEVNULL)
+                m = re.search(r'(?:Package id 0|Tctl|Tdie|CPU|Core 0):\s+\+?([0-9\.]+°C)', out)
                 if m:
                     cpu_t = m.group(1)
             except Exception:
                 try:
-                    out = subprocess.check_output(["sensors"], text=True, stderr=subprocess.DEVNULL)
-                    m = re.search(r'(?:Package|CPU|Core 0):\s+\+?([0-9\.]+°C)', out)
-                    if m:
-                        cpu_t = m.group(1)
+                    with open("/sys/class/thermal/thermal_zone0/temp", "r") as f:
+                        cpu_t = f"{int(f.read().strip()) // 1000}°C"
                 except Exception:
                     pass
 
             try:
-                out = subprocess.check_output(["nvidia-smi", "--query-gpu=temperature.gpu", "--format=csv,noheader,nounits"], text=True, stderr=subprocess.DEVNULL)
+                out = subprocess.check_output(
+                    ["nvidia-smi", "--query-gpu=temperature.gpu", "--format=csv,noheader,nounits"],
+                    text=True, stderr=subprocess.DEVNULL
+                )
                 gpu_t = f"{out.strip()}°C"
             except Exception:
                 pass
 
-            # 2. Fetch Battery Status
+            # Battery Status
             bat_pct = "--%"
             bat_status = "Desconocido"
-            bat_lim_str = "100% (Sin límite)"
+            bat_lim_str = "Sin driver WMI"
             try:
-                if os.path.exists("/sys/class/power_supply/BAT1/capacity"):
-                    with open("/sys/class/power_supply/BAT1/capacity", "r") as f:
+                bat_sys = get_power_supply_battery()
+                if bat_sys:
+                    with open(os.path.join(bat_sys, "capacity"), "r") as f:
                         bat_pct = f"{f.read().strip()}%"
-                if os.path.exists("/sys/class/power_supply/BAT1/status"):
-                    with open("/sys/class/power_supply/BAT1/status", "r") as f:
-                        st = f.read().strip()
-                        bat_status = {"Charging": "Cargando", "Discharging": "Descargando", "Full": "Llena", "Not charging": "Conectada (No carga)"}.get(st, st)
-                
-                # Check charge limit
+                    st_path = os.path.join(bat_sys, "status")
+                    if os.path.exists(st_path):
+                        with open(st_path, "r") as f:
+                            st = f.read().strip()
+                            bat_status = {
+                                "Charging": "Cargando",
+                                "Discharging": "Descargando",
+                                "Full": "Llena",
+                                "Not charging": "Conectada (No carga)"
+                            }.get(st, st)
+
                 bat_dir = get_battery_sysfs_dir()
                 if bat_dir:
                     lim_path = os.path.join(bat_dir, "charge_limit")
@@ -510,7 +589,6 @@ class AorusFanWindow(Adw.ApplicationWindow):
                         if os.path.exists(mod_path):
                             with open(mod_path, "r") as f:
                                 mod_val = f.read().strip()
-
                         if mod_val == "0" or lim_val == "100":
                             bat_lim_str = "100% (Sin límite)"
                         else:
@@ -518,17 +596,16 @@ class AorusFanWindow(Adw.ApplicationWindow):
             except Exception:
                 pass
 
-            # 3. Fetch Fan Status safely via kernel hwmon (No sudo, no raw EC debugfs writes)
+            # Fan Status via kernel hwmon
             f0_rpm, f0_pct = 0, 0
             f1_rpm, f1_pct = 0, 0
             active_mode = "Normal"
 
             try:
-                import glob
                 for h_dir in glob.glob("/sys/class/hwmon/hwmon*"):
                     try:
                         n_path = os.path.join(h_dir, "name")
-                        if os.path.exists(n_path) and open(n_path).read().strip() == "aorus_laptop":
+                        if os.path.exists(n_path) and open(n_path).read().strip() in ("aorus_laptop", "gigabyte_laptop"):
                             f1_p = os.path.join(h_dir, "fan1_input")
                             f2_p = os.path.join(h_dir, "fan2_input")
                             p1_p = os.path.join(h_dir, "pwm1")
@@ -538,14 +615,13 @@ class AorusFanWindow(Adw.ApplicationWindow):
                             if os.path.exists(f2_p):
                                 f1_rpm = int(open(f2_p).read().strip())
                             if os.path.exists(p1_p):
-                                f0_pct = int(round(int(open(p1_p).read().strip()) / 2.29))
+                                f0_pct = min(100, int(round(int(open(p1_p).read().strip()) / 2.29)))
                             if os.path.exists(p2_p):
-                                f1_pct = int(round(int(open(p2_p).read().strip()) / 2.29))
+                                f1_pct = min(100, int(round(int(open(p2_p).read().strip()) / 2.29)))
                             break
                     except Exception:
                         pass
 
-                # Read active mode from state file
                 state_file = "/tmp/.aorus_fan_mode_state"
                 if os.path.exists(state_file):
                     mode_key = open(state_file).read().strip().lower()
@@ -554,14 +630,19 @@ class AorusFanWindow(Adw.ApplicationWindow):
                         "gaming": "Gaming mode",
                         "turbo": "Turbo 100%",
                         "quiet": "Quiet mode",
-                        "deepcontrol": "Deep control"
+                        "deepcontrol": "Deep control",
+                        "fix": "Manual (Fix)",
+                        "automax": "AutoMax",
                     }
                     active_mode = mode_names.get(mode_key, mode_key.capitalize())
             except Exception:
                 pass
 
-            # Push UI updates to GTK Main Thread
-            GLib.idle_add(self.apply_ui_updates, cpu_t, gpu_t, f0_rpm, f0_pct, f1_rpm, f1_pct, active_mode, bat_pct, bat_status, bat_lim_str)
+            GLib.idle_add(
+                self.apply_ui_updates,
+                cpu_t, gpu_t, f0_rpm, f0_pct, f1_rpm, f1_pct,
+                active_mode, bat_pct, bat_status, bat_lim_str
+            )
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -575,14 +656,16 @@ class AorusFanWindow(Adw.ApplicationWindow):
         self.fan1_level.set_value(f1_pct)
 
         self.mode_label.set_text(active_mode)
-        self.mode_row.set_subtitle(f"{active_mode}")
+        self.mode_row.set_subtitle(active_mode)
 
         self.bat_badge.set_text(bat_pct)
         self.bat_row.set_subtitle(f"{bat_status}  •  Límite activo: {bat_lim_str}")
 
+
 def main():
     app = AorusFanApp()
     return app.run(sys.argv)
+
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -1,6 +1,5 @@
 [Unit]
 Description=Aorus Laptop Battery Charge Limit Persistence
-Documentation=file:///home/gaoxg/INSTRUCCIONES_AORUS_CONTROL_CENTER.txt
 After=multi-user.target systemd-modules-load.service
 Wants=systemd-modules-load.service
 After=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
@@ -8,7 +7,7 @@ After=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/local/bin/aorus-fan battery restore
+ExecStart=/bin/sh -c 'BIN=$(command -v aorus-fan || ([ -x /usr/bin/aorus-fan ] && echo /usr/bin/aorus-fan) || echo /usr/local/bin/aorus-fan); exec "$BIN" battery restore'
 
 [Install]
 WantedBy=multi-user.target

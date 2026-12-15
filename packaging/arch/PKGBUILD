@@ -1,0 +1,36 @@
+# Maintainer: GaoxG24 <195970767+GaoxG24@users.noreply.github.com>
+pkgname=aorus-fan-control
+pkgver=2.2.0
+pkgrel=1
+pkgdesc="Aorus Control Center (fans, battery charge limiter, RGB keyboard) for Gigabyte Aorus laptops"
+arch=('x86_64')
+url="https://github.com/GaoxG24/aorus-fan-control"
+license=('MIT')
+depends=(
+  'python'
+  'python-gobject'
+  'gtk4'
+  'libadwaita'
+  'lm_sensors'
+  'libusb'
+  'polkit'
+  'libnotify'
+)
+optdepends=(
+  'gigabyte-laptop-wmi-dkms-git: WMI fan/battery sysfs backend (required for battery charge limit)'
+)
+makedepends=('gcc' 'make')
+backup=('etc/aorus-fan/battery_limit')
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "$srcdir/$pkgname-$pkgver"
+  make build
+}
+
+package() {
+  cd "$srcdir/$pkgname-$pkgver"
+  make install PREFIX=/usr DESTDIR="$pkgdir"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

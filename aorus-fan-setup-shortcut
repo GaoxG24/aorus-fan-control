@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""
+aorus-fan-setup-shortcut
+Configures a global Super+Esc shortcut to cycle Aorus fan modes (aorus-fan-toggle next)
+across GNOME, KDE Plasma, XFCE, Cinnamon, MATE, Hyprland, Sway, and Niri.
+"""
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+BINDING_NAME = "Aorus Fan Toggle"
+BINDING_CMD = shutil.which("aorus-fan-toggle") or "aorus-fan-toggle"
+CMD_WITH_ARG = f"{BINDING_CMD} next"
+
+
+def run(cmd):
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+def detect_desktop():
+    xdg = os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
+    sess = os.environ.get("DESKTOP_SESSION", "").lower()
+    combined = f"{xdg} {sess}"
+
+    if "niri" in combined or os.environ.get("NIRI_SOCKET"):
+        return "niri"
+    if "hyprland" in combined or os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        return "hyprland"
+    if "sway" in combined or os.environ.get("SWAYSOCK"):
+        return "sway"
+    if "gnome" in combined or "ubuntu" in combined or "pop" in combined or "zorin" in combined:
+        return "gnome"
+    if "kde" in combined or "plasma" in combined:
+        return "kde"
+    if "xfce" in combined:
+        return "xfce"
+    if "cinnamon" in combined:
+        return "cinnamon"
+    if "mate" in combined:
+        return "mate"
+    return "unknown"
+
+
+def setup_gnome():
+    if not shutil.which("gsettings"):
+        return False, "gsettings no está instalado."
+
+    schema = "org.gnome.settings-daemon.plugins.media-keys"
+    key_schema = "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding"
+    base_path = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings"
+    slot_path = f"{base_path}/aorus-fan-toggle/"
+
+    res = run(["gsettings", "get", schema, "custom-keybindings"])
+    current = res.stdout.strip()
+    if current == "@as []" or not current:
+        paths = []
+    else:
+        paths = re.findall(r"'([^']+)'", current)
+
+    if slot_path not in paths:
+        paths.append(slot_path)
+        arr_str = "[" + ", ".join(f"'{p}'" for p in paths) + "]"
+        r = run(["gsettings", "set", schema, "custom-keybindings", arr_str])
+        if r.returncode != 0:
+            return False, r.stderr.strip()
+
+    for k, v in [("name", BINDING_NAME), ("command", CMD_WITH_ARG), ("binding", "<Super>Escape")]:
+        r = run(["gsettings", "set", f"{key_schema}:{slot_path}", k, v])
+        if r.returncode != 0:
+            return False, r.stderr.strip()
+
+    return True, "Atajo Super+Esc configurado en GNOME (gsettings)."
+
+
+def setup_cinnamon():
+    if not shutil.which("gsettings"):
+        return False, "gsettings no está instalado."
+
+    schema = "org.cinnamon.desktop.keybindings"
+    key_schema = "org.cinnamon.desktop.keybindings.custom-keybinding"
+    slot_path = "/org/cinnamon/desktop/keybindings/custom-keybindings/aorus-fan-toggle/"
+
+    res = run(["gsettings", "get", schema, "custom-list"])
+    current = res.stdout.strip()
+    paths = [] if (current == "@as []" or not current) else re.findall(r"'([^']+)'", current)
+
+    if "aorus-fan-toggle" not in paths:
+        paths.append("aorus-fan-toggle")
+        arr_str = "[" + ", ".join(f"'{p}'" for p in paths) + "]"
+        run(["gsettings", "set", schema, "custom-list", arr_str])
+
+    run(["gsettings", "set", f"{key_schema}:{slot_path}", "name", BINDING_NAME])
+    run(["gsettings", "set", f"{key_schema}:{slot_path}", "command", CMD_WITH_ARG])
+    run(["gsettings", "set", f"{key_schema}:{slot_path}", "binding", "['<Super>Escape']"])
+    return True, "Atajo Super+Esc configurado en Cinnamon."
+
+
+def setup_xfce():
+    if not shutil.which("xfconf-query"):
+        return False, "xfconf-query no está instalado."
+    r = run([
+        "xfconf-query", "-c", "xfce4-keyboard-shortcuts",
+        "-p", "/commands/custom/<Super>Escape",
+        "-n", "-t", "string", "-s", CMD_WITH_ARG
+    ])
+    if r.returncode != 0:
+        # Update existing property
+        r = run([
+            "xfconf-query", "-c", "xfce4-keyboard-shortcuts",
+            "-p", "/commands/custom/<Super>Escape",
+            "-s", CMD_WITH_ARG
+        ])
+    if r.returncode != 0:
+        return False, r.stderr.strip()
+    return True, "Atajo Super+Esc configurado en XFCE."
+
+
+def setup_kde():
+    apps_dir = os.path.expanduser("~/.local/share/applications")
+    os.makedirs(apps_dir, exist_ok=True)
+    desktop_path = os.path.join(apps_dir, "aorus-fan-toggle.desktop")
+    with open(desktop_path, "w") as f:
+        f.write(f"""[Desktop Entry]
+Name={BINDING_NAME}
+Exec={CMD_WITH_ARG}
+Icon=aorus-fan
+Type=Application
+NoDisplay=true
+X-KDE-GlobalAccel-CommandShortcut=true
+""")
+
+    kwrite = shutil.which("kwriteconfig6") or shutil.which("kwriteconfig5")
+    if kwrite:
+        run([
+            kwrite, "--file", "kglobalshortcutsrc",
+            "--group", "services", "--group", "aorus-fan-toggle.desktop",
+            "--key", "_launch", "Meta+Esc"
+        ])
+        # Reload kglobalaccel if running
+        for tool in ["qdbus6", "qdbus-qt6", "qdbus", "dbus-send"]:
+            if shutil.which(tool):
+                if tool == "dbus-send":
+                    run([
+                        "dbus-send", "--session", "--type=method_call",
+                        "--dest=org.kde.kglobalaccel", "/kglobalaccel",
+                        "org.kde.KGlobalAccel.blockGlobalShortcut", "boolean:false"
+                    ])
+                break
+        return True, "Atajo Meta+Esc (Super+Esc) registrado en KDE Plasma. (Si no responde al instante, cierra sesión o revisa Preferencias > Atajos)."
+
+    return True, f"Lanzador creado en {desktop_path}. Asígnale Meta+Esc en Preferencias del Sistema > Atajos."
+
+
+def check_or_add_niri():
+    cfg_dir = os.path.expanduser("~/.config/niri")
+    candidates = [
+        os.path.join(cfg_dir, "cfg", "keybinds.kdl"),
+        os.path.join(cfg_dir, "config.kdl"),
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            content = open(path, "r", errors="ignore").read()
+            if "aorus-fan-toggle" in content or "fan-toggle.sh" in content:
+                return True, f"Niri ya tiene configurado el atajo de ventiladores en {path}."
+    return False, (
+        "En Niri, añade esta línea dentro de 'binds { ... }' en ~/.config/niri/config.kdl:\n"
+        f'    Mod+Escape allow-when-locked=true {{ spawn "{BINDING_CMD}" "next"; }}'
+    )
+
+
+def setup_hyprland():
+    conf = os.path.expanduser("~/.config/hypr/hyprland.conf")
+    line = f"bind = SUPER, Escape, exec, {CMD_WITH_ARG}"
+    if os.path.exists(conf):
+        content = open(conf, "r", errors="ignore").read()
+        if "aorus-fan-toggle" in content:
+            return True, f"Hyprland ya tiene el atajo configurado en {conf}."
+        with open(conf, "a") as f:
+            f.write(f"\n# Aorus Fan Control shortcut\n{line}\n")
+        return True, f"Atajo Super+Esc añadido a {conf}."
+    return False, f"No se encontró {conf}. Añade manualmente:\n    {line}"
+
+
+def setup_sway():
+    conf = os.path.expanduser("~/.config/sway/config")
+    line = f"bindsym $mod+Escape exec {CMD_WITH_ARG}"
+    if os.path.exists(conf):
+        content = open(conf, "r", errors="ignore").read()
+        if "aorus-fan-toggle" in content:
+            return True, f"Sway ya tiene el atajo configurado en {conf}."
+        with open(conf, "a") as f:
+            f.write(f"\n# Aorus Fan Control shortcut\n{line}\n")
+        return True, f"Atajo Super+Esc añadido a {conf} (recarga Sway con $mod+Shift+c)."
+    return False, f"No se encontró {conf}. Añade manualmente:\n    {line}"
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Configure Super+Esc shortcut for Aorus Fan Control")
+    parser.add_argument("--de", help="Override detected desktop environment")
+    args = parser.parse_args()
+
+    if os.geteuid() == 0:
+        print("[-] Ejecuta este comando con tu usuario normal (no como root) para modificar tu sesión de escritorio.", file=sys.stderr)
+        sys.exit(1)
+
+    de = (args.de or detect_desktop()).lower()
+    handlers = {
+        "gnome": setup_gnome,
+        "cinnamon": setup_cinnamon,
+        "xfce": setup_xfce,
+        "kde": setup_kde,
+        "niri": check_or_add_niri,
+        "hyprland": setup_hyprland,
+        "sway": setup_sway,
+    }
+
+    if de in handlers:
+        ok, msg = handlers[de]()
+        prefix = "[✓]" if ok else "[!]"
+        print(f"{prefix} [{de.upper()}] {msg}")
+        sys.exit(0 if ok else 1)
+    else:
+        print(f"[!] Entorno de escritorio '{de}' no detectado automáticamente.")
+        print(f"    Crea un atajo personalizado para Super+Esc ejecutando:\n    {CMD_WITH_ARG}")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

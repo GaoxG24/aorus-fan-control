@@ -1,11 +1,41 @@
 [Desktop Entry]
-Name=Aorus Fan Control
-GenericName=Controlador de Ventiladores
-Comment=Controlador de ventiladores y monitoreo térmico para Gigabyte Aorus
-Exec=/home/gaoxg/aorus-fan-control/aorus-fan-gui
+Name=Aorus Control Center
+GenericName=Controlador de Ventiladores y Batería
+Comment=Controlador de ventiladores, límite de batería y teclado RGB para Gigabyte Aorus
+Exec=aorus-fan-gui
 Icon=aorus-fan
 Terminal=false
 Type=Application
 Categories=System;Settings;HardwareSettings;
 StartupNotify=true
-Keywords=fan;ventilador;aorus;gigabyte;temperatura;cooling;
+StartupWMClass=io.github.gaoxg24.aoruscontrolcenter
+Keywords=fan;ventilador;aorus;gigabyte;temperatura;cooling;rgb;battery;
+Actions=Gaming;Turbo;DeepControl;Quiet;Normal;SetupShortcut;Status;
+
+[Desktop Action Gaming]
+Name=Modo Gaming
+Exec=aorus-fan-toggle set gaming
+
+[Desktop Action Turbo]
+Name=Modo Turbo (100%)
+Exec=aorus-fan-toggle set turbo
+
+[Desktop Action DeepControl]
+Name=Modo Deep Control
+Exec=aorus-fan-toggle set deepcontrol
+
+[Desktop Action Quiet]
+Name=Modo Silencioso
+Exec=aorus-fan-toggle set quiet
+
+[Desktop Action Normal]
+Name=Modo Normal / Auto
+Exec=aorus-fan-toggle set normal
+
+[Desktop Action SetupShortcut]
+Name=Configurar Atajo Super+Esc
+Exec=aorus-fan-setup-shortcut
+
+[Desktop Action Status]
+Name=Ver Estado Actual
+Exec=sh -c 'for t in x-terminal-emulator kgx gnome-terminal konsole xfce4-terminal alacritty kitty foot; do if command -v "$t" >/dev/null 2>&1; then exec "$t" -e sh -c "sudo aorus-fan status; echo; read -p \"Presiona Enter para salir...\" _"; fi; done'

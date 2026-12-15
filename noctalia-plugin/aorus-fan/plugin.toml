@@ -1,0 +1,13 @@
+id = "custom/aorus-fan"
+name = "Aorus Fan Control"
+version = "1.0.0"
+plugin_api = 26
+author = "custom"
+license = "MIT"
+icon = "car-fan"
+description = "Controlador de ventiladores para Aorus 15P XD"
+tags = ["hardware", "bar", "system"]
+
+[[widget]]
+id = "widget"
+entry = "widget.luau"

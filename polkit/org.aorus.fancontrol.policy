@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Aorus Control Center</vendor>
+  <vendor_url>https://github.com/GaoxG24/aorus-fan-control</vendor_url>
+
+  <action id="io.github.gaoxg24.aoruscontrolcenter.pkexec">
+    <description>Control Gigabyte Aorus hardware (fans, battery limit, RGB)</description>
+    <description xml:lang="es">Controlar hardware Gigabyte Aorus (ventiladores, batería, teclado RGB)</description>
+    <message>Authentication is required to adjust Aorus fan profiles, battery limit, or RGB keyboard lighting</message>
+    <message xml:lang="es">Se requiere autenticación para ajustar los ventiladores, límite de batería o teclado RGB de Aorus</message>
+    <icon_name>aorus-fan</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/aorus-fan</annotate>
+    <annotate key="org.freedesktop.policykit.exec.allow_gui">true</annotate>
+  </action>
+
+  <action id="io.github.gaoxg24.aoruscontrolcenter.pkexec-local">
+    <description>Control Gigabyte Aorus hardware (local install)</description>
+    <message>Authentication is required to adjust Aorus fan profiles, battery limit, or RGB keyboard lighting</message>
+    <icon_name>aorus-fan</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/bin/aorus-fan</annotate>
+    <annotate key="org.freedesktop.policykit.exec.allow_gui">true</annotate>
+  </action>
+</policyconfig>

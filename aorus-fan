@@ -1,29 +1,118 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# aorus-fan & battery: Control Utility for Gigabyte Aorus / Aero Laptops on Linux
+# aorus-fan: Cross-Distro CLI for Gigabyte Aorus / Aero Laptops on Linux
+# Supports direct EC (ec_sys) with automatic WMI sysfs (aorus_laptop) fallback.
 # ==============================================================================
+set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if command -v p37ec-aorus15g &>/dev/null; then
-    BIN="p37ec-aorus15g"
-elif [[ -x "$SCRIPT_DIR/p37ec-aorus15g" ]]; then
-    BIN="$SCRIPT_DIR/p37ec-aorus15g"
-elif [[ -x "/usr/local/bin/p37ec-aorus15g" ]]; then
-    BIN="/usr/local/bin/p37ec-aorus15g"
-elif [[ -x "$HOME/.local/bin/p37ec-aorus15g" ]]; then
-    BIN="$HOME/.local/bin/p37ec-aorus15g"
-else
-    echo "Error: 'p37ec-aorus15g' binary not found." >&2
-    exit 1
-fi
 
-# Ensure root privileges for hardware access
-if [[ $EUID -ne 0 ]]; then
-    exec sudo "$0" "$@"
-fi
+find_bin() {
+    local name="$1"
+    if command -v "$name" &>/dev/null; then
+        command -v "$name"
+    elif [[ -x "$SCRIPT_DIR/$name" ]]; then
+        echo "$SCRIPT_DIR/$name"
+    elif [[ -x "/usr/bin/$name" ]]; then
+        echo "/usr/bin/$name"
+    elif [[ -x "/usr/local/bin/$name" ]]; then
+        echo "/usr/local/bin/$name"
+    elif [[ -x "$HOME/.local/bin/$name" ]]; then
+        echo "$HOME/.local/bin/$name"
+    fi
+}
+
+BIN="$(find_bin p37ec-aorus15g || true)"
+RGB_BIN="$(find_bin aorus-rgb-ctl || true)"
+TOGGLE_BIN="$(find_bin aorus-fan-toggle || true)"
+SHORTCUT_BIN="$(find_bin aorus-fan-setup-shortcut || true)"
 
 CONFIG_DIR="/etc/aorus-fan"
 CONFIG_FILE="$CONFIG_DIR/battery_limit"
+STATE_FILE="/tmp/.aorus_fan_mode_state"
+
+display_help() {
+    cat << EOF
+================================================================
+       Aorus Control Center (Ventiladores, Batería & RGB)
+================================================================
+Uso: $(basename "$0") [COMANDO] [OPCIONES]
+
+Comandos de Ventiladores:
+  status                  Muestra temperaturas, RPM, modo y batería
+  normal | auto           Modo automático estándar de fábrica
+  quiet | silencioso      Modo silencioso (reduce RPM)
+  gaming                  Modo gaming / alto rendimiento
+  deepcontrol             Modo control profundo
+  fix <30-100>            Fija la velocidad de ventilador al % indicado
+  automax <30-100>        Modo automático con límite máximo de %
+  toggle [next|prev]      Alterna entre perfiles y muestra notificación
+
+Comandos de Batería (Límite de carga persistente):
+  battery status          Muestra el estado y límite actual de carga
+  battery <60-100>        Fija y guarda el límite de carga (ej. 60, 80, 100)
+  battery limit <60-100>  Alias para fijar un límite personalizado
+  battery restore         Reaplica el límite guardado (usado por systemd)
+
+Comandos de Teclado RGB (Aorus Fusion):
+  rgb <modo|color> [brillo 0-100] [velocidad]
+                          Ej: aorus-fan rgb wave 100
+                              aorus-fan rgb red 80
+                              aorus-fan rgb off
+
+Atajos y Sistema:
+  setup-shortcut          Configura el atajo Super+Esc en tu escritorio
+                          (GNOME, KDE, XFCE, Niri, Hyprland, etc.)
+  setup-nopasswd          Configura regla sudoers segura para uso sin clave
+================================================================
+EOF
+}
+
+cmd="${1:-status}"
+
+# User-session commands must NOT elevate to root via exec sudo
+case "$cmd" in
+    -h|--help|help)
+        display_help
+        exit 0
+        ;;
+    toggle)
+        shift || true
+        if [[ -n "$TOGGLE_BIN" ]]; then
+            exec "$TOGGLE_BIN" "$@"
+        else
+            echo "[-] Error: aorus-fan-toggle no encontrado." >&2
+            exit 1
+        fi
+        ;;
+    setup-shortcut)
+        shift || true
+        if [[ -n "$SHORTCUT_BIN" ]]; then
+            exec "$SHORTCUT_BIN" "$@"
+        else
+            echo "[-] Error: aorus-fan-setup-shortcut no encontrado." >&2
+            exit 1
+        fi
+        ;;
+esac
+
+# Elevate privileges for hardware operations
+if [[ $EUID -ne 0 ]]; then
+    if command -v sudo &>/dev/null; then
+        exec sudo "$0" "$@"
+    elif command -v pkexec &>/dev/null; then
+        exec pkexec "$0" "$@"
+    else
+        echo "[-] Error: Se requieren privilegios de administrador (root / sudo)." >&2
+        exit 1
+    fi
+fi
+
+save_mode_state() {
+    local mode="$1"
+    printf '%s\n' "$mode" > "$STATE_FILE" 2>/dev/null || true
+    chmod 666 "$STATE_FILE" 2>/dev/null || true
+}
 
 save_battery_limit() {
     local val="$1"
@@ -39,7 +128,7 @@ get_saved_battery_limit() {
     fi
 }
 
-get_sysfs_battery_dir() {
+get_sysfs_platform_dir() {
     if [[ -d /sys/devices/platform/aorus_laptop ]]; then
         echo "/sys/devices/platform/aorus_laptop"
     elif [[ -d /sys/devices/platform/gigabyte_laptop ]]; then
@@ -54,33 +143,15 @@ get_sysfs_battery_dir() {
     fi
 }
 
-display_help() {
-    echo "================================================================"
-    echo "       Aorus Control Center (Ventiladores & Batería)            "
-    echo "================================================================"
-    echo "Uso: $(basename "$0") [COMANDO] [OPCIONES]"
-    echo ""
-    echo "Comandos de Ventiladores:"
-    echo "  status            Muestra temperaturas, RPM y límite de batería"
-    echo "  normal | auto     Modo automático estándar de fábrica"
-    echo "  quiet             Modo silencioso (reduce RPM)"
-    echo "  gaming            Modo gaming / alto rendimiento"
-    echo "  deepcontrol       Modo control profundo"
-    echo "  fix <30-100>      Fija la velocidad de ventilador al % indicado"
-    echo "  automax <30-100>  Modo automático con límite de velocidad"
-    echo ""
-    echo "Comandos de Batería (Límite de carga):"
-    echo "  battery status    Muestra el estado y límite actual de carga"
-    echo "  battery limit <60-100>   Fija el límite de carga (ej. 80 o 60)"
-    echo "  battery 60        Modo longevidad (60% para usar siempre enchufada)"
-    echo "  battery 80        Modo equilibrado (80% recomendado)"
-    echo "  battery 100       Modo carga completa (100%)"
-    echo "================================================================"
+ec_is_available() {
+    [[ -n "$BIN" ]] || return 1
+    modprobe ec_sys write_support=1 >/dev/null 2>&1 || true
+    [[ -r /sys/kernel/debug/ec/ec0/io && -w /sys/kernel/debug/ec/ec0/io ]]
 }
 
 validate_fan_speed() {
-    local speed=$1
-    if [[ "$speed" -lt 30 || "$speed" -gt 100 ]]; then
+    local speed="$1"
+    if ! [[ "$speed" =~ ^[0-9]+$ ]] || [[ "$speed" -lt 30 || "$speed" -gt 100 ]]; then
         echo "0x00"
     else
         local speed_dec=$((speed * 229 / 100))
@@ -88,41 +159,134 @@ validate_fan_speed() {
     fi
 }
 
-cmd="${1:-status}"
+apply_fan_via_ec() {
+    local mode="$1"
+    local speed_hex="${2:-}"
+
+    # Clear all fan mode bits first
+    "$BIN" 0x08.6 0
+    "$BIN" 0x06.4 0
+    "$BIN" 0x0D.0 0
+    "$BIN" 0x0D.7 0
+    "$BIN" 0x0C.4 0
+
+    case "$mode" in
+        normal) ;;
+        quiet)       "$BIN" 0x08.6 1 ;;
+        gaming)      "$BIN" 0x0C.4 1 ;;
+        deepcontrol) "$BIN" 0x0D.7 1 ;;
+        fix)
+            "$BIN" 0xB0 "$speed_hex"
+            "$BIN" 0xB1 "$speed_hex"
+            "$BIN" 0x06.4 1
+            ;;
+        automax)
+            "$BIN" 0xB0 "$speed_hex"
+            "$BIN" 0xB1 "$speed_hex"
+            "$BIN" 0x0D.0 1
+            ;;
+    esac
+}
+
+apply_fan_via_wmi() {
+    local plat_dir="$1"
+    local mode="$2"
+    local speed_pct="${3:-}"
+
+    if [[ ! -w "$plat_dir/fan_mode" ]]; then
+        return 1
+    fi
+
+    if [[ -n "$speed_pct" && -w "$plat_dir/fan_custom_speed" ]]; then
+        local speed_dec=$((speed_pct * 229 / 100))
+        echo "$speed_dec" > "$plat_dir/fan_custom_speed"
+    fi
+
+    # Mapping from gigabyte-laptop-wmi (aorus-laptop.c):
+    # 0=Normal, 1=Quiet, 2=Gaming, 3=Custom/DeepControl, 4=AutoMax, 5=Fixed
+    case "$mode" in
+        normal)      echo 0 > "$plat_dir/fan_mode" ;;
+        quiet)       echo 1 > "$plat_dir/fan_mode" ;;
+        gaming)      echo 2 > "$plat_dir/fan_mode" ;;
+        deepcontrol) echo 3 > "$plat_dir/fan_mode" ;;
+        automax)     echo 4 > "$plat_dir/fan_mode" ;;
+        fix)         echo 5 > "$plat_dir/fan_mode" ;;
+    esac
+}
+
+set_fan_profile() {
+    local mode="$1"
+    local speed_pct="${2:-}"
+    local speed_hex=""
+
+    if [[ "$mode" == "fix" || "$mode" == "automax" ]]; then
+        if [[ -z "$speed_pct" ]]; then
+            echo "[-] Error: Debes indicar el porcentaje (30 a 100)." >&2
+            exit 1
+        fi
+        speed_hex="$(validate_fan_speed "$speed_pct")"
+        if [[ "$speed_hex" == "0x00" ]]; then
+            echo "[-] Error: El porcentaje debe estar entre 30% y 100%." >&2
+            exit 1
+        fi
+    fi
+
+    if ec_is_available; then
+        apply_fan_via_ec "$mode" "$speed_hex"
+    else
+        local plat_dir
+        plat_dir="$(get_sysfs_platform_dir)"
+        if [[ -n "$plat_dir" && -w "$plat_dir/fan_mode" ]]; then
+            apply_fan_via_wmi "$plat_dir" "$mode" "$speed_pct"
+        else
+            echo "[-] Error: No se pudo acceder ni al EC (/sys/kernel/debug/ec/ec0/io) ni a WMI (aorus_laptop)." >&2
+            echo "    • En kernels sin ec_sys o con Secure Boot lockdown (Fedora/Ubuntu), instala 'gigabyte-laptop-wmi' (DKMS)." >&2
+            echo "    • O habilita ec_sys si tu kernel lo soporta." >&2
+            exit 1
+        fi
+    fi
+
+    if [[ "$mode" == "fix" && "$speed_pct" == "100" ]]; then
+        save_mode_state "turbo"
+    else
+        save_mode_state "$mode"
+    fi
+}
 
 case "$cmd" in
-    -h|--help|help)
-        display_help
-        exit 0
-        ;;
     status)
+        MODEL="$(cat /sys/class/dmi/id/product_name 2>/dev/null || echo 'AORUS')"
         echo "================================================================"
-        echo "              ESTADO DEL HARDWARE - AORUS 15P                   "
+        echo "         ESTADO DEL HARDWARE - $MODEL"
         echo "================================================================"
-        
-        # Temperaturas
-        cpu_temp=$(sensors coretemp-isa-0000 2>/dev/null | awk '/Package id 0:/ {print $4}' | tr -d '+')
-        if [[ -z "$cpu_temp" ]]; then
-            cpu_temp=$(sensors 2>/dev/null | awk '/(CPU|Core 0|Package)/ {print $2; exit}' | tr -d '+')
+
+        # Temperaturas (CPU Intel/AMD y GPU NVIDIA/AMD)
+        cpu_temp=$(sensors 2>/dev/null | awk '/(Package id 0|Tctl|Tdie|CPU|Core 0):/ {gsub(/\+/,"",$2); if ($2 ~ /°C/) {print $2; exit}}')
+        if [[ -z "$cpu_temp" && -f /sys/class/thermal/thermal_zone0/temp ]]; then
+            raw_t=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo 0)
+            cpu_temp="$((raw_t / 1000))°C"
         fi
-        gpu_temp=$(nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null)
-        
+        gpu_temp=$(nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null || true)
+
         echo "  [Temperaturas]"
         [[ -n "$cpu_temp" ]] && echo "    CPU Temp:  $cpu_temp"
         [[ -n "$gpu_temp" ]] && echo "    GPU Temp:  ${gpu_temp}°C"
-        
-        # Batería
-        BAT_DIR=$(get_sysfs_battery_dir)
+
+        # Batería (BAT0 o BAT1)
+        PLAT_DIR=$(get_sysfs_platform_dir)
         echo ""
         echo "  [Batería]"
-        if [[ -f /sys/class/power_supply/BAT1/capacity ]]; then
-            bat_cap=$(cat /sys/class/power_supply/BAT1/capacity)
-            bat_status=$(cat /sys/class/power_supply/BAT1/status 2>/dev/null || echo "Desconocido")
-            echo "    Nivel actual:    ${bat_cap}% ($bat_status)"
-        fi
-        if [[ -n "$BAT_DIR" && -f "$BAT_DIR/charge_limit" ]]; then
-            chg_lim=$(cat "$BAT_DIR/charge_limit")
-            chg_mod=$(cat "$BAT_DIR/charge_mode" 2>/dev/null || echo "1")
+        for bat in /sys/class/power_supply/BAT*; do
+            if [[ -f "$bat/capacity" ]]; then
+                bat_cap=$(cat "$bat/capacity")
+                bat_status=$(cat "$bat/status" 2>/dev/null || echo "Desconocido")
+                echo "    Nivel actual ($(basename "$bat")): ${bat_cap}% ($bat_status)"
+                break
+            fi
+        done
+        if [[ -n "$PLAT_DIR" && -f "$PLAT_DIR/charge_limit" ]]; then
+            chg_lim=$(cat "$PLAT_DIR/charge_limit")
+            chg_mod=$(cat "$PLAT_DIR/charge_mode" 2>/dev/null || echo "1")
             if [[ "$chg_mod" == "0" || "$chg_lim" == "100" ]]; then
                 echo "    Límite de carga: 100% (Desactivado / Carga completa)"
             else
@@ -130,113 +294,87 @@ case "$cmd" in
             fi
         fi
         echo ""
-        
-        # Ejecutar lectura de EC
-        "$BIN"
+
+        if ec_is_available; then
+            "$BIN"
+        elif [[ -n "$PLAT_DIR" ]]; then
+            echo "  [Ventiladores vía WMI / hwmon]"
+            for h in /sys/class/hwmon/hwmon*; do
+                if [[ -f "$h/name" ]] && grep -qE "aorus_laptop|gigabyte_laptop" "$h/name" 2>/dev/null; then
+                    [[ -f "$h/fan1_input" ]] && echo "    Fan0 speed (RPM): $(cat "$h/fan1_input") RPM"
+                    [[ -f "$h/fan2_input" ]] && echo "    Fan1 speed (RPM): $(cat "$h/fan2_input") RPM"
+                    break
+                fi
+            done
+            if [[ -f "$PLAT_DIR/fan_mode" ]]; then
+                fm=$(cat "$PLAT_DIR/fan_mode")
+                case "$fm" in
+                    0) fm_name="Normal" ;;
+                    1) fm_name="Quiet" ;;
+                    2) fm_name="Gaming" ;;
+                    3) fm_name="Deep control" ;;
+                    4) fm_name="AutoMax" ;;
+                    5) fm_name="Fix" ;;
+                    *) fm_name="Mode $fm" ;;
+                esac
+                echo "    Fan current mode: $fm_name"
+            fi
+        else
+            echo "  [!] Ni ec_sys ni gigabyte-laptop-wmi están disponibles en este kernel."
+        fi
         ;;
     normal|auto)
-        "$BIN" 0x08.6 0
-        "$BIN" 0x06.4 0
-        "$BIN" 0x0D.0 0
-        "$BIN" 0x0D.7 0
-        "$BIN" 0x0C.4 0
+        set_fan_profile "normal"
         echo "[+] Modo de ventilador establecido en: NORMAL"
         ;;
     quiet|silencioso)
-        "$BIN" 0x08.6 0
-        "$BIN" 0x06.4 0
-        "$BIN" 0x0D.0 0
-        "$BIN" 0x0D.7 0
-        "$BIN" 0x0C.4 0
-        "$BIN" 0x08.6 1
+        set_fan_profile "quiet"
         echo "[+] Modo de ventilador establecido en: QUIET"
         ;;
     gaming)
-        "$BIN" 0x08.6 0
-        "$BIN" 0x06.4 0
-        "$BIN" 0x0D.0 0
-        "$BIN" 0x0D.7 0
-        "$BIN" 0x0C.4 0
-        "$BIN" 0x0C.4 1
+        set_fan_profile "gaming"
         echo "[+] Modo de ventilador establecido en: GAMING"
         ;;
     deepcontrol)
-        "$BIN" 0x08.6 0
-        "$BIN" 0x06.4 0
-        "$BIN" 0x0D.0 0
-        "$BIN" 0x0D.7 0
-        "$BIN" 0x0C.4 0
-        "$BIN" 0x0D.7 1
+        set_fan_profile "deepcontrol"
         echo "[+] Modo de ventilador establecido en: DEEP CONTROL"
         ;;
     fix)
-        if [[ -z "$2" ]]; then
-            echo "[-] Error: Debes indicar el porcentaje (30 a 100)."
-            exit 1
-        fi
-        hex_val=$(validate_fan_speed "$2")
-        if [[ "$hex_val" == "0x00" ]]; then
-            echo "[-] Error: El porcentaje debe estar entre 30% y 100%."
-            exit 1
-        fi
-        "$BIN" 0x08.6 0
-        "$BIN" 0x06.4 0
-        "$BIN" 0x0D.0 0
-        "$BIN" 0x0D.7 0
-        "$BIN" 0x0C.4 0
-        "$BIN" 0xB0 "$hex_val"
-        "$BIN" 0xB1 "$hex_val"
-        "$BIN" 0x06.4 1
-        echo "[+] Modo de ventilador establecido en: FIX ($2%)"
+        set_fan_profile "fix" "${2:-}"
+        echo "[+] Modo de ventilador establecido en: FIX (${2}%)"
         ;;
     automax)
-        if [[ -z "$2" ]]; then
-            echo "[-] Error: Debes indicar el porcentaje (30 a 100)."
-            exit 1
-        fi
-        hex_val=$(validate_fan_speed "$2")
-        if [[ "$hex_val" == "0x00" ]]; then
-            echo "[-] Error: El porcentaje debe estar entre 30% y 100%."
-            exit 1
-        fi
-        "$BIN" 0x08.6 0
-        "$BIN" 0x06.4 0
-        "$BIN" 0x0D.0 0
-        "$BIN" 0x0D.7 0
-        "$BIN" 0x0C.4 0
-        "$BIN" 0xB0 "$hex_val"
-        "$BIN" 0xB1 "$hex_val"
-        "$BIN" 0x0D.0 1
-        echo "[+] Modo de ventilador establecido en: AUTOMAX ($2%)"
+        set_fan_profile "automax" "${2:-}"
+        echo "[+] Modo de ventilador establecido en: AUTOMAX (${2}%)"
         ;;
     battery|bateria)
-        BAT_DIR=$(get_sysfs_battery_dir)
+        PLAT_DIR=$(get_sysfs_platform_dir)
         subcmd="${2:-status}"
         case "$subcmd" in
             status)
                 saved_lim=$(get_saved_battery_limit)
-                if [[ -n "$BAT_DIR" && -f "$BAT_DIR/charge_limit" ]]; then
-                    lim=$(cat "$BAT_DIR/charge_limit")
-                    mod=$(cat "$BAT_DIR/charge_mode")
+                if [[ -n "$PLAT_DIR" && -f "$PLAT_DIR/charge_limit" ]]; then
+                    lim=$(cat "$PLAT_DIR/charge_limit")
+                    mod=$(cat "$PLAT_DIR/charge_mode")
                     echo "Límite de carga actual: ${lim}% (Modo: $mod, Guardado persistente: ${saved_lim}%)"
                 else
-                    echo "[-] Controlador de batería no disponible aún. Ejecuta 'sudo modprobe aorus-laptop'."
+                    echo "[-] Controlador WMI de batería (aorus-laptop) no disponible."
                 fi
                 ;;
             restore|apply-saved|daemon)
                 val=$(get_saved_battery_limit)
-                for i in {1..10}; do
-                    BAT_DIR=$(get_sysfs_battery_dir)
-                    [[ -n "$BAT_DIR" && -d "$BAT_DIR" ]] && break
+                for _ in {1..10}; do
+                    PLAT_DIR=$(get_sysfs_platform_dir)
+                    [[ -n "$PLAT_DIR" && -d "$PLAT_DIR" ]] && break
                     sleep 0.5
                 done
-                if [[ -n "$BAT_DIR" && -d "$BAT_DIR" ]]; then
+                if [[ -n "$PLAT_DIR" && -f "$PLAT_DIR/charge_limit" ]]; then
                     if [[ "$val" -ge 100 ]]; then
-                        echo 0 > "$BAT_DIR/charge_mode"
-                        echo 100 > "$BAT_DIR/charge_limit"
+                        echo 0 > "$PLAT_DIR/charge_mode"
+                        echo 100 > "$PLAT_DIR/charge_limit"
                     else
-                        echo 1 > "$BAT_DIR/charge_mode"
-                        echo "$val" > "$BAT_DIR/charge_limit"
+                        echo 1 > "$PLAT_DIR/charge_mode"
+                        echo "$val" > "$PLAT_DIR/charge_limit"
                     fi
                     echo "[+] Límite persistente de batería restaurado en: ${val}%"
                 else
@@ -245,41 +383,41 @@ case "$cmd" in
                 fi
                 ;;
             limit|set)
-                val="$3"
-                if [[ -z "$val" || "$val" -lt 60 || "$val" -gt 100 ]]; then
-                    echo "[-] Error: El límite debe estar entre 60 y 100."
+                val="${3:-}"
+                if ! [[ "$val" =~ ^[0-9]+$ ]] || [[ "$val" -lt 60 || "$val" -gt 100 ]]; then
+                    echo "[-] Error: El límite debe estar entre 60 y 100." >&2
                     exit 1
                 fi
-                if [[ -n "$BAT_DIR" && -d "$BAT_DIR" ]]; then
+                if [[ -n "$PLAT_DIR" && -f "$PLAT_DIR/charge_limit" ]]; then
                     if [[ "$val" -ge 100 ]]; then
-                        echo 0 > "$BAT_DIR/charge_mode"
-                        echo 100 > "$BAT_DIR/charge_limit"
+                        echo 0 > "$PLAT_DIR/charge_mode"
+                        echo 100 > "$PLAT_DIR/charge_limit"
                     else
-                        echo 1 > "$BAT_DIR/charge_mode"
-                        echo "$val" > "$BAT_DIR/charge_limit"
+                        echo 1 > "$PLAT_DIR/charge_mode"
+                        echo "$val" > "$PLAT_DIR/charge_limit"
                     fi
                     save_battery_limit "$val"
                     echo "[+] Límite de carga de batería establecido y guardado en: ${val}%"
                 else
-                    echo "[-] Error: Driver aorus-laptop no encontrado."
+                    echo "[-] Error: Driver aorus-laptop no encontrado." >&2
                     exit 1
                 fi
                 ;;
             *)
-                if [[ "$subcmd" =~ ^[0-9]+$ ]] && [ "$subcmd" -ge 60 ] && [ "$subcmd" -le 100 ]; then
+                if [[ "$subcmd" =~ ^[0-9]+$ ]] && [[ "$subcmd" -ge 60 && "$subcmd" -le 100 ]]; then
                     val="$subcmd"
-                    if [[ -n "$BAT_DIR" && -d "$BAT_DIR" ]]; then
+                    if [[ -n "$PLAT_DIR" && -f "$PLAT_DIR/charge_limit" ]]; then
                         if [[ "$val" -ge 100 ]]; then
-                            echo 0 > "$BAT_DIR/charge_mode"
-                            echo 100 > "$BAT_DIR/charge_limit"
+                            echo 0 > "$PLAT_DIR/charge_mode"
+                            echo 100 > "$PLAT_DIR/charge_limit"
                         else
-                            echo 1 > "$BAT_DIR/charge_mode"
-                            echo "$val" > "$BAT_DIR/charge_limit"
+                            echo 1 > "$PLAT_DIR/charge_mode"
+                            echo "$val" > "$PLAT_DIR/charge_limit"
                         fi
                         save_battery_limit "$val"
                         echo "[+] Límite de carga de batería establecido y guardado en: ${val}%"
                     else
-                        echo "[-] Error: Driver aorus-laptop no encontrado."
+                        echo "[-] Error: Driver aorus-laptop no encontrado." >&2
                         exit 1
                     fi
                 else
@@ -293,19 +431,33 @@ case "$cmd" in
         mode="${2:-wave}"
         bright="${3:-100}"
         speed="${4:-medium}"
-        if [[ -f "/usr/local/bin/aorus-rgb-ctl" ]]; then
-            /usr/local/bin/aorus-rgb-ctl "$mode" "$bright" "$speed"
-        elif [[ -f "$SCRIPT_DIR/aorus-rgb-ctl" ]]; then
-            "$SCRIPT_DIR/aorus-rgb-ctl" "$mode" "$bright" "$speed"
-        elif [[ -f "/home/gaoxg/aorus-fan-control/aorus-rgb-ctl" ]]; then
-            /home/gaoxg/aorus-fan-control/aorus-rgb-ctl "$mode" "$bright" "$speed"
+        if [[ -n "$RGB_BIN" ]]; then
+            "$RGB_BIN" "$mode" "$bright" "$speed"
         else
-            echo "[-] Error: aorus-rgb-ctl no encontrado"
+            echo "[-] Error: aorus-rgb-ctl no encontrado." >&2
             exit 1
         fi
         ;;
+    setup-nopasswd)
+        target_user="${SUDO_USER:-$2}"
+        if [[ -z "$target_user" || "$target_user" == "root" ]]; then
+            echo "Uso: sudo aorus-fan setup-nopasswd <usuario>" >&2
+            exit 1
+        fi
+        rule_file="/etc/sudoers.d/aorus-fan"
+        tmp_file="$(mktemp)"
+        cat > "$tmp_file" << SUDOEOF
+$target_user ALL=(ALL) NOPASSWD: /usr/bin/aorus-fan, /usr/local/bin/aorus-fan, /usr/bin/p37ec-aorus15g, /usr/local/bin/p37ec-aorus15g, /usr/bin/set-fan-mode, /usr/local/bin/set-fan-mode, /usr/bin/aorus-rgb-ctl, /usr/local/bin/aorus-rgb-ctl
+SUDOEOF
+        if command -v visudo &>/dev/null; then
+            visudo -cf "$tmp_file" >/dev/null
+        fi
+        install -m 0440 "$tmp_file" "$rule_file"
+        rm -f "$tmp_file"
+        echo "[+] Regla sudoers instalada para '$target_user' en $rule_file"
+        ;;
     *)
-        echo "[-] Comando no reconocido: '$cmd'"
+        echo "[-] Comando no reconocido: '$cmd'" >&2
         display_help
         exit 1
         ;;

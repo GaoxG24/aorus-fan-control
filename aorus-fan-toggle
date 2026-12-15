@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# aorus-fan-toggle: Cycles or sets Aorus fan profiles with desktop notification.
+# Designed for global keyboard shortcuts (e.g. Super+Esc) across any Linux DE.
+# ==============================================================================
+set -e
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+STATE_FILE="/tmp/.aorus_fan_mode_state"
+
+find_aorus_fan() {
+    if command -v aorus-fan &>/dev/null; then
+        command -v aorus-fan
+    elif [[ -x "$SCRIPT_DIR/aorus-fan" ]]; then
+        echo "$SCRIPT_DIR/aorus-fan"
+    elif [[ -x "/usr/bin/aorus-fan" ]]; then
+        echo "/usr/bin/aorus-fan"
+    elif [[ -x "/usr/local/bin/aorus-fan" ]]; then
+        echo "/usr/local/bin/aorus-fan"
+    fi
+}
+
+AORUS_FAN="$(find_aorus_fan || true)"
+if [[ -z "$AORUS_FAN" ]]; then
+    echo "[-] Error: 'aorus-fan' no encontrado." >&2
+    exit 1
+fi
+
+run_priv() {
+    if [[ $EUID -eq 0 ]]; then
+        "$AORUS_FAN" "$@"
+    elif command -v sudo &>/dev/null && sudo -n "$AORUS_FAN" "$@" >/dev/null 2>&1; then
+        return 0
+    elif command -v pkexec &>/dev/null; then
+        pkexec "$AORUS_FAN" "$@" >/dev/null 2>&1
+    else
+        sudo "$AORUS_FAN" "$@" >/dev/null 2>&1
+    fi
+}
+
+ACTION="${1:-next}"
+
+if [[ "$ACTION" == "set" ]]; then
+    TARGET="${2:-normal}"
+else
+    if [[ -f "$STATE_FILE" ]]; then
+        CURRENT="$(cat "$STATE_FILE" 2>/dev/null || echo "normal")"
+    else
+        CURRENT="normal"
+    fi
+
+    # Cyclic order: normal -> gaming -> turbo -> deepcontrol -> quiet -> normal
+    if [[ "$ACTION" == "prev" || "$ACTION" == "back" ]]; then
+        case "$CURRENT" in
+            normal)      TARGET="quiet" ;;
+            quiet)       TARGET="deepcontrol" ;;
+            deepcontrol) TARGET="turbo" ;;
+            turbo)       TARGET="gaming" ;;
+            gaming|*)    TARGET="normal" ;;
+        esac
+    else
+        case "$CURRENT" in
+            normal)      TARGET="gaming" ;;
+            gaming)      TARGET="turbo" ;;
+            turbo)       TARGET="deepcontrol" ;;
+            deepcontrol) TARGET="quiet" ;;
+            quiet|*)     TARGET="normal" ;;
+        esac
+    fi
+fi
+
+case "$TARGET" in
+    gaming)
+        run_priv gaming
+        MSG="Modo Gaming / Rendimiento"
+        STATE="gaming"
+        ;;
+    turbo)
+        run_priv fix 100
+        MSG="Modo Turbo / Máximo 100%"
+        STATE="turbo"
+        ;;
+    deepcontrol|deep)
+        run_priv deepcontrol
+        MSG="Modo Deep Control (Curva avanzada)"
+        STATE="deepcontrol"
+        ;;
+    quiet|silencioso)
+        run_priv quiet
+        MSG="Modo Silencioso"
+        STATE="quiet"
+        ;;
+    normal|auto|*)
+        run_priv normal
+        MSG="Modo Automático / Normal"
+        STATE="normal"
+        ;;
+esac
+
+printf '%s\n' "$STATE" > "$STATE_FILE" 2>/dev/null || true
+chmod 666 "$STATE_FILE" 2>/dev/null || true
+
+if command -v notify-send &>/dev/null; then
+    notify-send -u normal -t 2200 \
+        -h string:x-canonical-private-synchronous:aorus-fan \
+        -i "aorus-fan" "Aorus Control Center" "$MSG" || true
+fi
+
+echo "$MSG"
