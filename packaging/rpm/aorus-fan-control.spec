@@ -1,5 +1,5 @@
 Name:           aorus-fan-control
-Version:        2.3.0
+Version:        2.3.1
 Release:        1%{?dist}
 Summary:        Aorus Control Center for Gigabyte Aorus / Aero laptops on Linux
 

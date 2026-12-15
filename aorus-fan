@@ -29,7 +29,8 @@ SHORTCUT_BIN="$(find_bin aorus-fan-setup-shortcut || true)"
 
 CONFIG_DIR="/etc/aorus-fan"
 CONFIG_FILE="$CONFIG_DIR/battery_limit"
-STATE_FILE="/tmp/.aorus_fan_mode_state"
+STATE_FILE="$CONFIG_DIR/mode_state"
+LEGACY_STATE_FILE="/tmp/.aorus_fan_mode_state"
 
 display_help() {
     cat << EOF
@@ -110,8 +111,14 @@ fi
 
 save_mode_state() {
     local mode="$1"
+    mkdir -p "$CONFIG_DIR" 2>/dev/null || true
     printf '%s\n' "$mode" > "$STATE_FILE" 2>/dev/null || true
-    chmod 666 "$STATE_FILE" 2>/dev/null || true
+    chmod 644 "$STATE_FILE" 2>/dev/null || true
+
+    # Recreate /tmp state file cleanly to bypass fs.protected_regular restrictions
+    rm -f "$LEGACY_STATE_FILE" 2>/dev/null || true
+    printf '%s\n' "$mode" > "$LEGACY_STATE_FILE" 2>/dev/null || true
+    chmod 644 "$LEGACY_STATE_FILE" 2>/dev/null || true
 }
 
 save_battery_limit() {

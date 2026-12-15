@@ -478,13 +478,6 @@ class AorusFanWindow(Adw.ApplicationWindow):
             try:
                 res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
                 if res.returncode == 0:
-                    try:
-                        with open("/tmp/.aorus_fan_mode_state", "w") as sf:
-                            parts = profile_arg.split()
-                            mode_val = "turbo" if parts == ["fix", "100"] else parts[0].lower()
-                            sf.write(mode_val)
-                    except Exception:
-                        pass
                     GLib.idle_add(self.show_toast, f"✓ {display_title} aplicado")
                     GLib.idle_add(self.update_sensors_async)
                 else:
@@ -622,19 +615,21 @@ class AorusFanWindow(Adw.ApplicationWindow):
                     except Exception:
                         pass
 
-                state_file = "/tmp/.aorus_fan_mode_state"
-                if os.path.exists(state_file):
-                    mode_key = open(state_file).read().strip().lower()
-                    mode_names = {
-                        "normal": "Normal",
-                        "gaming": "Gaming mode",
-                        "turbo": "Turbo 100%",
-                        "quiet": "Quiet mode",
-                        "deepcontrol": "Deep control",
-                        "fix": "Manual (Fix)",
-                        "automax": "AutoMax",
-                    }
-                    active_mode = mode_names.get(mode_key, mode_key.capitalize())
+                # Read active mode from authoritative state file
+                for state_file in ("/etc/aorus-fan/mode_state", "/tmp/.aorus_fan_mode_state"):
+                    if os.path.exists(state_file):
+                        mode_key = open(state_file).read().strip().lower()
+                        mode_names = {
+                            "normal": "Normal",
+                            "gaming": "Gaming mode",
+                            "turbo": "Turbo 100%",
+                            "quiet": "Quiet mode",
+                            "deepcontrol": "Deep control",
+                            "fix": "Manual (Fix)",
+                            "automax": "AutoMax",
+                        }
+                        active_mode = mode_names.get(mode_key, mode_key.capitalize())
+                        break
             except Exception:
                 pass
 

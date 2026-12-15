@@ -24,7 +24,7 @@ jobs:
       - name: Build .deb package
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          if [[ ! "$VERSION" =~ ^[0-9] ]]; then VERSION="2.3.0"; fi
+          if [[ ! "$VERSION" =~ ^[0-9] ]]; then VERSION="2.3.1"; fi
           chmod +x packaging/deb/build-deb.sh
           ./packaging/deb/build-deb.sh "$VERSION"
       - uses: actions/upload-artifact@v4
@@ -45,7 +45,7 @@ jobs:
       - name: Build .rpm package
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          if [[ ! "$VERSION" =~ ^[0-9] ]]; then VERSION="2.3.0"; fi
+          if [[ ! "$VERSION" =~ ^[0-9] ]]; then VERSION="2.3.1"; fi
           mkdir -p ~/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS} dist
           sed "s/^Version:.*/Version:        $VERSION/" packaging/rpm/aorus-fan-control.spec > ~/rpmbuild/SPECS/aorus-fan-control.spec
           tar --exclude='.git' --exclude='dist' --transform="s,^\.,aorus-fan-control-$VERSION," -czf ~/rpmbuild/SOURCES/aorus-fan-control-$VERSION.tar.gz .
@@ -69,7 +69,7 @@ jobs:
       - name: Build Arch package
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          if [[ ! "$VERSION" =~ ^[0-9] ]]; then VERSION="2.3.0"; fi
+          if [[ ! "$VERSION" =~ ^[0-9] ]]; then VERSION="2.3.1"; fi
           useradd -m builder
           mkdir -p /tmp/archbuild dist
           tar --exclude='.git' --exclude='dist' --transform="s,^\.,aorus-fan-control-$VERSION," -czf /tmp/archbuild/aorus-fan-control-$VERSION.tar.gz .

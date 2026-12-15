@@ -6,7 +6,8 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-STATE_FILE="/tmp/.aorus_fan_mode_state"
+STATE_FILE="/etc/aorus-fan/mode_state"
+LEGACY_STATE_FILE="/tmp/.aorus_fan_mode_state"
 
 find_aorus_fan() {
     if command -v aorus-fan &>/dev/null; then
@@ -81,7 +82,7 @@ send_desktop_notification() {
 
     if [[ -n "$target_user" && -S "/run/user/${target_uid}/bus" ]]; then
         AORUS_NOTIFY_MSG="$msg" su -s /bin/sh "$target_user" -c \
-            "DBUS_SESSION_BUS_ADDRESS='unix:path=/run/user/${target_uid}/bus' notify-send -u normal -t 2200 -h string:x-canonical-private-synchronous:aorus-fan -i 'aorus-fan' 'Aorus Control Center' \"\$AORUS_NOTIFY_MSG\"" \
+            "XDG_RUNTIME_DIR='/run/user/${target_uid}' DBUS_SESSION_BUS_ADDRESS='unix:path=/run/user/${target_uid}/bus' notify-send -u normal -t 2200 -h string:x-canonical-private-synchronous:aorus-fan -i 'aorus-fan' 'Aorus Control Center' \"\$AORUS_NOTIFY_MSG\"" \
             >/dev/null 2>&1 || true
     fi
 }
@@ -93,6 +94,8 @@ if [[ "$ACTION" == "set" ]]; then
 else
     if [[ -f "$STATE_FILE" ]]; then
         CURRENT="$(cat "$STATE_FILE" 2>/dev/null || echo "normal")"
+    elif [[ -f "$LEGACY_STATE_FILE" ]]; then
+        CURRENT="$(cat "$LEGACY_STATE_FILE" 2>/dev/null || echo "normal")"
     else
         CURRENT="normal"
     fi
@@ -144,9 +147,6 @@ case "$TARGET" in
         STATE="normal"
         ;;
 esac
-
-printf '%s\n' "$STATE" > "$STATE_FILE" 2>/dev/null || true
-chmod 666 "$STATE_FILE" 2>/dev/null || true
 
 send_desktop_notification "$MSG"
 echo "$MSG"

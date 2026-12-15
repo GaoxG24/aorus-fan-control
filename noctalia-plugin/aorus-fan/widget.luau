@@ -48,7 +48,7 @@ local function applyMode(mode)
 end
 
 local function refresh()
-  noctalia.runAsync({"sh", "-c", "cat /tmp/.aorus_fan_mode_state 2>/dev/null || echo normal"}, function(res)
+  noctalia.runAsync({"sh", "-c", "cat /etc/aorus-fan/mode_state /tmp/.aorus_fan_mode_state 2>/dev/null | head -n1 || echo normal"}, function(res)
     local mode = "normal"
     if res and res.exitCode == 0 and res.stdout then
       mode = string.gsub(res.stdout, "%s+", "")
