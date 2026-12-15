@@ -4,17 +4,17 @@ aorus-hotkeyd: User-space USB-HID hotkey daemon for Gigabyte Aorus / Aero laptop
 Listens for vendor HID report 0x04 on Gigabyte keyboards (1044:7A3F / 7A3C / 7A39)
 without requiring DKMS kernel modules:
   - 04 00 00 84 (Fn + Esc): Cycle fan profile via aorus-fan-toggle
-  - 04 00 00 7D (Fn + F3):  Decrease screen brightness (-5%)
-  - 04 00 00 7E (Fn + F4):  Increase screen brightness (+5%)
+  - 04 00 00 7D (Fn + F3):  Decrease screen brightness (-5%) + OSD bar
+  - 04 00 00 7E (Fn + F4):  Increase screen brightness (+5%) + OSD bar
 """
 
 import glob
 import os
+import pwd
 import selectors
 import shutil
 import signal
 import subprocess
-import sys
 import time
 
 SUPPORTED_HID_IDS = (
@@ -50,6 +50,116 @@ def find_bin(name):
     return None
 
 
+def get_active_user_session():
+    """Return (uid, gid, username, home_dir, runtime_dir) for the active desktop user."""
+    if os.geteuid() != 0:
+        pw = pwd.getpwuid(os.geteuid())
+        return (pw.pw_uid, pw.pw_gid, pw.pw_name, pw.pw_dir, os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{pw.pw_uid}"))
+
+    if shutil.which("loginctl"):
+        try:
+            out = subprocess.check_output(["loginctl", "list-sessions", "--no-legend"], text=True, stderr=subprocess.DEVNULL)
+            fallback = None
+            for line in out.splitlines():
+                parts = line.split()
+                if len(parts) < 3:
+                    continue
+                sid, uid_s, user = parts[0], parts[1], parts[2]
+                if not uid_s.isdigit() or int(uid_s) < 1000:
+                    continue
+                runtime_dir = f"/run/user/{uid_s}"
+                if not os.path.exists(os.path.join(runtime_dir, "bus")):
+                    continue
+                pw = pwd.getpwnam(user)
+                info = (pw.pw_uid, pw.pw_gid, user, pw.pw_dir, runtime_dir)
+                active = subprocess.check_output(
+                    ["loginctl", "show-session", sid, "-p", "Active", "--value"],
+                    text=True, stderr=subprocess.DEVNULL
+                ).strip()
+                if active == "yes":
+                    return info
+                if fallback is None:
+                    fallback = info
+            if fallback:
+                return fallback
+        except Exception:
+            pass
+
+    for bus_path in sorted(glob.glob("/run/user/*/bus")):
+        uid_s = os.path.basename(os.path.dirname(bus_path))
+        if uid_s.isdigit() and int(uid_s) >= 1000:
+            pw = pwd.getpwuid(int(uid_s))
+            return (pw.pw_uid, pw.pw_gid, pw.pw_name, pw.pw_dir, f"/run/user/{uid_s}")
+    return None
+
+
+def run_as_session_user(session, cmd):
+    uid, _gid, _user, home_dir, runtime_dir = session
+    env = os.environ.copy()
+    env["HOME"] = home_dir
+    env["XDG_RUNTIME_DIR"] = runtime_dir
+    env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={runtime_dir}/bus"
+    for sock in sorted(glob.glob(f"{runtime_dir}/wayland-*")):
+        if not sock.endswith(".lock"):
+            env["WAYLAND_DISPLAY"] = os.path.basename(sock)
+            break
+
+    def demote():
+        if os.geteuid() == 0:
+            os.setgid(session[1])
+            os.setuid(uid)
+
+    return subprocess.run(
+        cmd,
+        env=env,
+        preexec_fn=demote if os.geteuid() == 0 else None,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def notify_brightness_osd(pct, delta_pct):
+    session = get_active_user_session()
+    if not session:
+        return
+
+    uid, gid, _user, home_dir, _runtime_dir = session
+
+    # 1. Quickshell / DarkShadow rice-desktop Hyprland brightness bar
+    rice_cache_dir = os.path.join(home_dir, ".cache", "rice")
+    if os.path.isdir(rice_cache_dir):
+        osd_file = os.path.join(rice_cache_dir, "brightness-osd")
+        try:
+            with open(osd_file, "w") as f:
+                f.write(f"{time.time_ns()} {pct}\n")
+            if os.geteuid() == 0:
+                os.chown(osd_file, uid, gid)
+            return
+        except OSError:
+            pass
+
+    # 2. SwayOSD if running
+    swayosd = shutil.which("swayosd-client")
+    if swayosd and subprocess.run(["pgrep", "-x", "swayosd-server"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+        arg = "raise" if delta_pct > 0 else "lower"
+        run_as_session_user(session, [swayosd, "--brightness", arg])
+        return
+
+    # 3. Generic desktop OSD notification fallback (GNOME/XFCE/mako/dunst)
+    notify = shutil.which("notify-send")
+    if notify:
+        run_as_session_user(session, [
+            notify,
+            "-a", "aorus-hotkeyd",
+            "-i", "display-brightness",
+            "-h", f"int:value:{pct}",
+            "-h", "string:x-canonical-private-synchronous:aorus-brightness",
+            "-t", "1200",
+            "Brightness",
+            f"{pct}%",
+        ])
+
+
 def find_gigabyte_hidraw_paths():
     paths = []
     for uevent_path in sorted(glob.glob("/sys/class/hidraw/hidraw*/device/uevent")):
@@ -71,7 +181,6 @@ def adjust_brightness(delta_pct):
     if not backlights:
         return False
 
-    # Prefer intel_backlight or amdgpu_bl* if multiple exist
     bl_dir = backlights[0]
     for candidate in backlights:
         name = os.path.basename(candidate)
@@ -96,13 +205,21 @@ def adjust_brightness(delta_pct):
 
         with open(cur_file, "w") as f:
             f.write(f"{new_val}\n")
+
+        pct = max(1, min(100, round(new_val * 100 / max_val)))
+        notify_brightness_osd(pct, delta_pct)
         return True
     except OSError:
-        # Fallback to brightnessctl if sysfs isn't writable directly
         bctl = shutil.which("brightnessctl")
         if bctl:
             arg = f"+{abs(delta_pct)}%" if delta_pct > 0 else f"{abs(delta_pct)}%-"
             subprocess.run([bctl, "set", arg], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                out = subprocess.check_output([bctl, "-m"], text=True, stderr=subprocess.DEVNULL)
+                pct = int(out.split(",")[3].strip().rstrip("%"))
+                notify_brightness_osd(pct, delta_pct)
+            except Exception:
+                pass
             return True
         return False
 
@@ -121,7 +238,6 @@ def trigger_fan_toggle():
 def sync_open_devices(selector, opened_by_path):
     desired = set(find_gigabyte_hidraw_paths())
 
-    # Close disappeared paths
     for path in list(opened_by_path.keys()):
         if path not in desired:
             fd = opened_by_path.pop(path)
@@ -134,7 +250,6 @@ def sync_open_devices(selector, opened_by_path):
             except OSError:
                 pass
 
-    # Open newly appeared paths
     for path in sorted(desired):
         if path not in opened_by_path:
             try:
@@ -176,7 +291,6 @@ def main():
                     chunk = os.read(fd, 64)
                     if not chunk:
                         raise OSError("EOF")
-                    # Process in 4-byte frames if multiple reports arrived together
                     for offset in range(0, len(chunk), 4):
                         pkt = chunk[offset:offset + 4]
                         if len(pkt) < 4:
